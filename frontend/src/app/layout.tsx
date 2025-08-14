@@ -8,6 +8,9 @@ const inter = Inter({ subsets: ["latin"] });
 export const metadata: Metadata = {
   title: "Market Insights AI",
   description: "Daily stock recommendations",
+  icons: {
+    icon: './favicon.ico',
+  },
 };
 
 export default function RootLayout({
