@@ -163,6 +163,9 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
   };
 
   if (stock.prediction && stock.predicted_price) {
+    if (!chartOptions.plugins) {
+      chartOptions.plugins = {};
+    }
     chartOptions.plugins.annotation = {
       annotations: {
         entry: {
