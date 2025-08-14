@@ -176,7 +176,7 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
           borderWidth: 2,
           label: {
             content: 'Entry Price',
-            enabled: true,
+            display: true,
             position: 'end',
             backgroundColor: 'rgba(255, 99, 132, 0.25)'
           }
@@ -188,7 +188,7 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
           borderColor: 'rgb(75, 192, 192)',
           borderWidth: 2,
           label: {
-            enabled: true,
+            display: true,
             position: 'end',
             backgroundColor: 'rgba(75, 192, 192, 0.25)'
           }
