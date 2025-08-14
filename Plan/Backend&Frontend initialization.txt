@@ -1,0 +1,57 @@
+Backend
+
+Please follow these steps in your terminal:
+
+  1. Navigate to the backend directory:
+   1 cd D:\market-insights-ai\backend
+
+  2. Create a virtual environment:
+  This command creates a new directory named venv which will contain the Python interpreter and libraries for this
+  project.
+   1 python -m venv venv
+
+  3. Activate the virtual environment:
+  You must activate the environment to use the packages installed within it.
+
+   1 .\venv\Scripts\activate
+  Your terminal prompt should now change to show (venv) at the beginning, indicating the environment is active.
+
+  4. Install the required packages:
+  Now, install the dependencies into this clean environment.
+   1 pip install -r requirements.txt
+
+  5. Run the server:
+  With the virtual environment active, the uvicorn command will now be recognized.
+   1 uvicorn main:app --reload --host 0.0.0.0 --port 8000
+
+  After completing these steps, the backend server should start successfully. Remember to activate the virtual
+  environment (.\venv\Scripts\activate) every time you open a new terminal to work on the backend.
+
+Frontend
+
+Here are the step-by-step instructions to run the frontend development server. You will need to do this in a
+  new, separate terminal window from the one where your backend is running.
+
+  1. Open a New Terminal:
+  Open a new Command Prompt, PowerShell, or your preferred terminal application.
+
+  2. Navigate to the Frontend Directory:
+  In the new terminal, type the following command and press Enter to move into the frontend project's folder:
+   1 cd D:\market-insights-ai\frontend
+
+  3. Run the Development Server:
+  Now, type the following command and press Enter. This command tells the Node.js package manager (npm) to execute the
+  "dev" script defined in your project, which starts the Next.js server.
+   1 npm run dev
+
+  4. Wait for Compilation:
+  You will see some output in the terminal as Next.js compiles the application. After a few moments, you should see a
+  message similar to this:
+
+   1 ✓ Ready in 5.2s
+   2 - Local: http://localhost:3000
+
+  This confirms that your frontend server is running correctly.
+
+  5. View the Application:
+  Now you can open your web browser and go to http://localhost:3000.

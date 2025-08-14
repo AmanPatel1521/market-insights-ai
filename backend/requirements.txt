@@ -1,0 +1,15 @@
+fastapi
+uvicorn[standard]
+requests
+pandas
+numpy
+scikit-learn
+psycopg2-binary
+yfinance
+ta
+APScheduler
+python-multipart
+pytesseract
+Pillow
+google-generativeai
+holidays

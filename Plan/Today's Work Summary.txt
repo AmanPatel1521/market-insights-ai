@@ -1,0 +1,57 @@
+Yesterday's Work Summary
+
+  Yesterday, we made significant progress in building out the core functionality of your "Market Insights AI" application:
+
+   1. Backend Refinements:
+       * Successfully migrated from Alpha Vantage/FMP APIs to the more robust yfinance library for fetching stock data,
+         resolving previous API key and rate limit issues.
+       * Integrated a comprehensive set of technical indicators (RSI, MACD, SMA20, SMA50, EMA12, EMA26, Bollinger Bands,
+         Stochastic Oscillator) into the backend's data processing.
+       * Implemented a more sophisticated prediction logic that combines signals from these multiple technical indicators
+         to provide "Strong Buy," "Buy," "Hold," "Sell," and "Strong Sell" recommendations.
+       * Resolved several ValueError and AttributeError issues in the backend related to ta library usage and data
+         handling, ensuring stable indicator calculations.
+
+   2. Frontend Enhancements:
+       * Refactored the main stock list table to display only essential information (Symbol, Name, Price, Change,
+         Prediction), making it cleaner and more user-friendly.
+       * Implemented a detailed stock view that appears when a stock symbol is clicked from the main list.
+       * Successfully integrated react-chartjs-2 to display historical close price charts on the detailed stock page.
+       * Displayed all calculated technical indicators in a structured format on the detailed stock page.
+       * Resolved critical Next.js App Router errors, including TypeError: useRef only works in Client Components and
+         params handling, by correctly separating Server Components (for data fetching) and Client Components (for UI
+         rendering and interactive elements like charts).
+
+  In essence, we now have a functional web application that fetches real-world stock data, performs technical analysis,
+  generates predictions, and displays both a summary list and detailed views with charts and indicators.
+
+  Next Plan for Development
+
+  Building on this strong foundation, I recommend we focus on the following to further enhance the application's
+  accuracy and utility:
+
+   1. Refine and Expand Prediction Logic:
+       * Advanced Rule-Based Strategies: Implement more specific and well-known trading strategies (e.g., "Golden Cross"
+         and "Death Cross" for moving averages, specific RSI/Stochastic divergence patterns, volume confirmation).
+       * Weighted Scoring System: Assign different weights to various technical signals based on their perceived
+         importance or reliability.
+       * Backtesting (Conceptual): While full backtesting is complex, we can discuss how one might evaluate the
+         effectiveness of these rules against historical data.
+
+   2. User Interface (UI) Improvements:
+       * Interactive Charts: Add options to the chart on the detail page to display different indicators (e.g., overlay
+         RSI, MACD, Bollinger Bands on the price chart).
+       * Filtering/Sorting: Allow users to filter or sort the main stock list by prediction type, change, or other
+         criteria.
+       * Loading States: Implement loading indicators for when data is being fetched, especially for the detail page, to
+         improve user experience.
+
+   3. Data Persistence (Future Consideration):
+       * PostgreSQL Integration: Set up the PostgreSQL database to store historical stock data and pre-calculated
+         indicators. This would significantly speed up data retrieval and reduce repeated calls to yfinance for the same
+         data.
+
+  I suggest we tackle "Refine and Expand Prediction Logic" next, as it directly impacts the core value proposition of
+  your application. This will involve adding more sophisticated rules and potentially a more dynamic scoring system.
+
+  Does this plan sound good to you?
