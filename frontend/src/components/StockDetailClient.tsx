@@ -1,7 +1,6 @@
 'use client';
 
-import { Box, Typography, Paper, Chip, List, ListItem, ListItemText, ListItemIcon, Divider, Container, CircularProgress, ThemeProvider } from '@mui/material';
-import Grid from '@mui/material/Grid';
+import { Box, Typography, Paper, Chip, List, ListItem, ListItemText, ListItemIcon, Divider, Container, CircularProgress, ThemeProvider, Grid } from '@mui/material';
 import { TrendingUp, TrendingDown, ShowChart, BarChart, Moving, Timeline } from '@mui/icons-material';
 import { Line, Chart } from 'react-chartjs-2';
 import {
