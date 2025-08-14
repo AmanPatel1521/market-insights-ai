@@ -38,6 +38,7 @@ ChartJS.register(
   annotationPlugin
 );
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const AnyGrid = Grid as any;
 
 interface HistoricalDataPoint {
