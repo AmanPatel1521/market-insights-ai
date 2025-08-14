@@ -471,6 +471,10 @@ STOCK_NAMES: Dict[str, str] = {
     "ADANIGAS.BO": "Adani Total Gas Ltd (BOM)",
 }
 
+@app.get("/api/health")
+def health_check():
+    return {"status": "ok"}
+
 @app.get("/api/top-10-stocks", response_model=List[Stock])
 def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[float] = None):
     # This function now returns fully processed data
