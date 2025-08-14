@@ -63,7 +63,7 @@ export default function StockTable({ initialStocks, loading, priceRange, onPrice
 
   const sortedStocks = filteredStocks.sort((a, b) => {
     if (sort === 'prediction') {
-      const predictionOrder = { "Strong Buy": 5, "Buy": 4, "Hold": 3, "Sell": 2, "Strong Sell": 1 };
+      const predictionOrder: { [key: string]: number } = { "Strong Buy": 5, "Buy": 4, "Hold": 3, "Sell": 2, "Strong Sell": 1 };
       return predictionOrder[b.prediction] - predictionOrder[a.prediction];
     } else if (sort === 'change_asc') {
       return a.change - b.change;
