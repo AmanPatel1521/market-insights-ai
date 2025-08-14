@@ -204,11 +204,11 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
           {stock.name} ({stock.symbol})
         </Typography>
         <Grid container spacing={3}>
-          <Grid item xs={12} md={6}>
+          <Grid xs={12} md={6}>
             <Paper elevation={3} sx={{ p: 2, backgroundColor: 'background.paper' }}>
               <Typography variant="h6" gutterBottom sx={{ color: 'secondary.main' }}>Current Data</Typography>
               <Grid container spacing={2}>
-                <Grid item xs={12} sm={4}>
+                <Grid xs={12} sm={4}>
                   <Box sx={{ display: 'flex', alignItems: 'center' }}>
                     <ListItemIcon sx={{ minWidth: 40, color: stock.change >= 0 ? 'success.main' : 'error.main' }}>
                       <TrendingUp />
@@ -216,7 +216,7 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
                     <ListItemText primary="Price" secondary={`₹${stock.price.toFixed(2)}`} />
                   </Box>
                 </Grid>
-                <Grid item xs={12} sm={4}>
+                <Grid xs={12} sm={4}>
                   <Box sx={{ display: 'flex', alignItems: 'center' }}>
                     <ListItemIcon sx={{ minWidth: 40, color: stock.change >= 0 ? 'success.main' : 'error.main' }}>
                       <ShowChart />
@@ -224,7 +224,7 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
                     <ListItemText primary="Change" secondary={`${stock.change.toFixed(2)}%`} />
                   </Box>
                 </Grid>
-                <Grid item xs={12} sm={4}>
+                <Grid xs={12} sm={4}>
                   <Box sx={{ display: 'flex', alignItems: 'center' }}>
                     <ListItemIcon sx={{ minWidth: 40, color: 'info.main' }}>
                       <Timeline />
@@ -239,7 +239,7 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
               </Grid>
             </Paper>
           </Grid>
-          <Grid item xs={12} md={6}>
+          <Grid xs={12} md={6}>
             <Paper elevation={3} sx={{ p: 2, backgroundColor: 'background.paper' }}>
               <Typography variant="h6" gutterBottom sx={{ color: 'secondary.main' }}>Price Prediction</Typography>
               <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
