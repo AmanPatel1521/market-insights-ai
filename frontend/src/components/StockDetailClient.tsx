@@ -38,6 +38,8 @@ ChartJS.register(
   annotationPlugin
 );
 
+const AnyGrid = Grid as any;
+
 interface HistoricalDataPoint {
   date: string;
   open: number;
@@ -202,28 +204,28 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
         <Typography variant="h4" component="h1" gutterBottom sx={{ color: 'primary.main' }}>
           {stock.name} ({stock.symbol})
         </Typography>
-        <Grid container spacing={3}>
-          <Grid xs={12} md={6}>
+        <AnyGrid container spacing={3}>
+          <AnyGrid xs={12} md={6}>
             <Paper elevation={3} sx={{ p: 2, backgroundColor: 'background.paper' }}>
               <Typography variant="h6" gutterBottom sx={{ color: 'secondary.main' }}>Current Data</Typography>
-              <Grid container spacing={2}>
-                <Grid xs={12} sm={4}>
+              <AnyGrid container spacing={2}>
+                <AnyGrid xs={12} sm={4}>
                   <Box sx={{ display: 'flex', alignItems: 'center' }}>
                     <ListItemIcon sx={{ minWidth: 40, color: stock.change >= 0 ? 'success.main' : 'error.main' }}>
                       <TrendingUp />
                     </ListItemIcon>
                     <ListItemText primary="Price" secondary={`₹${stock.price.toFixed(2)}`} />
                   </Box>
-                </Grid>
-                <Grid xs={12} sm={4}>
+                </AnyGrid>
+                <AnyGrid xs={12} sm={4}>
                   <Box sx={{ display: 'flex', alignItems: 'center' }}>
                     <ListItemIcon sx={{ minWidth: 40, color: stock.change >= 0 ? 'success.main' : 'error.main' }}>
                       <ShowChart />
                     </ListItemIcon>
                     <ListItemText primary="Change" secondary={`${stock.change.toFixed(2)}%`} />
                   </Box>
-                </Grid>
-                <Grid xs={12} sm={4}>
+                </AnyGrid>
+                <AnyGrid xs={12} sm={4}>
                   <Box sx={{ display: 'flex', alignItems: 'center' }}>
                     <ListItemIcon sx={{ minWidth: 40, color: 'info.main' }}>
                       <Timeline />
@@ -234,11 +236,11 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
                       size="medium"
                     />
                   </Box>
-                </Grid>
-              </Grid>
+                </AnyGrid>
+              </AnyGrid>
             </Paper>
-          </Grid>
-          <Grid xs={12} md={6}>
+          </AnyGrid>
+          <AnyGrid xs={12} md={6}>
             <Paper elevation={3} sx={{ p: 2, backgroundColor: 'background.paper' }}>
               <Typography variant="h6" gutterBottom sx={{ color: 'secondary.main' }}>Price Prediction</Typography>
               <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
@@ -250,8 +252,8 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
                 </Typography>
               </Box>
             </Paper>
-          </Grid>
-        </Grid>
+          </AnyGrid>
+        </AnyGrid>
         <Box sx={{ mt: 3 }}>
           <Paper elevation={3} sx={{ p: 2, backgroundColor: 'background.paper', minHeight: 450 }}>
             <Box sx={{ height: 400 }}>
