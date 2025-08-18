@@ -6,6 +6,7 @@ from PIL import Image
 import io
 import google.generativeai as genai
 import json
+import os
 import numpy as np
 from database import create_tables
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -13,7 +14,7 @@ from financial_data_api import get_multiple_daily_prices, get_daily_prices_and_p
 import pytesseract
 
 # Configure the generative AI model
-genai.configure(api_key="AIzaSyBPLBlOtoRKHkEU0ZR-quVKr8By3zyDPKM") # Replace with your API key
+genai.configure(api_key=os.environ.get("GOOGLE_AI_API_KEY")) # Replace with your API key
 model = genai.GenerativeModel('gemini-1.5-flash')
 
 app = FastAPI()
