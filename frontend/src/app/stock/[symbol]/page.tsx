@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 
 async function getStockDetail(symbol: string) {
   try {
-    const res = await fetch(`http://localhost:8000/api/stock/${symbol}`, { cache: 'no-store' });
+    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/stock/${symbol}`, { cache: 'no-store' });
     if (!res.ok) {
       throw new Error(`HTTP error! status: ${res.status}`);
     }
