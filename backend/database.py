@@ -5,15 +5,12 @@ from urllib.parse import urlparse
 
 # Replace with your actual PostgreSQL connection details
 # DATABASE_URL will be provided by Render
-DATABASE_URL = os.environ.get('DATABASE_URL')
 
 def get_db_connection():
     """Establishes a connection to the PostgreSQL database."""
+    DATABASE_URL = os.environ.get('DATABASE_URL')
     if DATABASE_URL is None:
-        print("---- DEBUG: DUMPING ENV VARS ----")
-    print(os.environ)
-    print("---- END DEBUG ----")
-    raise ValueError("DATABASE_URL environment variable is not set")
+        raise ValueError("DATABASE_URL environment variable is not set")
     
     result = urlparse(DATABASE_URL)
     conn = psycopg2.connect(
