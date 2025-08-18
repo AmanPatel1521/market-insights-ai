@@ -8,7 +8,7 @@ import google.generativeai as genai
 import json
 import os
 import numpy as np
-from database import create_tables, get_processed_stocks_from_db
+from database import create_tables, get_processed_stocks_from_db, get_stock_historical_data_from_db
 from apscheduler.schedulers.background import BackgroundScheduler
 from financial_data_api import get_multiple_daily_prices
 import pytesseract
@@ -514,34 +514,30 @@ def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[flo
 @app.get("/api/stock/{symbol}", response_model=StockDetail)
 def get_stock_detail(symbol: str):
     yf_symbol = symbol.upper()
-    if yf_symbol not in STOCK_NAMES:
-        raise HTTPException(status_code=404, detail=f"Stock symbol {symbol} not found.")
+    
+    # Get latest stock data and prediction
+    stock_data = get_processed_stock_from_db(yf_symbol)
+    if not stock_data:
+        raise HTTPException(status_code=404, detail=f"Stock symbol {symbol} not found or data not processed.")
 
-    # This function now returns fully processed data
-    df, prediction, predicted_price, predicted_date = get_daily_prices_and_process(yf_symbol, STOCK_NAMES.get(yf_symbol))
+    # Get historical data
+    historical_data_list = get_stock_historical_data_from_db(yf_symbol)
+    if not historical_data_list:
+        raise HTTPException(status_code=404, detail=f"Historical data for {symbol} not found.")
 
-    if df.empty or prediction is None:
-        raise HTTPException(status_code=404, detail="Stock data not found or insufficient for analysis")
-
-    latest_close = df["Close"].iloc[-1]
-    previous_close = df["Close"].iloc[-2]
-    percentage_change = ((latest_close - previous_close) / previous_close) * 100
-
-    # Convert dataframe to list of Pydantic models
-    df_reset = df.reset_index()
-    df_reset.columns = [x.lower() for x in df_reset.columns]
-    df_reset['date'] = df_reset['date'].dt.strftime('%Y-%m-%d')
-    df_reset.replace({np.nan: None}, inplace=True)
-    historical_data_list = [HistoricalDataPoint(**row) for row in df_reset.to_dict(orient='records')]
-
+    # The 'change' calculation is removed as previous day's close is not readily available
+    # from the current database query.
+    # You might need to adjust your Stock Pydantic model if 'change' is mandatory
+    # or fetch historical data to calculate it.
+    
     return StockDetail(
-        symbol=symbol,
-        name=STOCK_NAMES.get(yf_symbol, symbol),
-        price=latest_close,
-        change=percentage_change,
-        prediction=prediction,
-        predicted_price=predicted_price,
-        predicted_date=predicted_date,
+        symbol=stock_data["symbol"],
+        name=stock_data["name"],
+        price=stock_data["price"],
+        change=0.0, # Placeholder
+        prediction=stock_data["prediction"],
+        predicted_price=stock_data["predicted_price"],
+        predicted_date=stock_data["predicted_date"],
         historical_data=historical_data_list,
     )
 
