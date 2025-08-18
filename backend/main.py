@@ -27,7 +27,7 @@ def update_all_stocks_job():
     print("INFO: Scheduled stock data update complete.")
 
 # CORS Middleware
-origins = ["http://localhost:3000", "*"]
+origins = ["http://localhost:3000", "https://market-insights-ai.vercel.app"]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
