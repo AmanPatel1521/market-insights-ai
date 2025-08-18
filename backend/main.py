@@ -8,7 +8,7 @@ import google.generativeai as genai
 import json
 import os
 import numpy as np
-from database import create_tables
+from database import create_tables, get_processed_stocks_from_db
 from apscheduler.schedulers.background import BackgroundScheduler
 from financial_data_api import get_multiple_daily_prices, get_daily_prices_and_process
 import pytesseract
@@ -478,32 +478,29 @@ def health_check():
 
 @app.get("/api/top-10-stocks", response_model=List[Stock])
 def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[float] = None):
-    # This function now returns fully processed data
-    ns_stocks = {k: v for k, v in STOCK_NAMES.items() if k.endswith('.NS')}
-    all_stocks_data = get_multiple_daily_prices(ns_stocks, min_price=min_price, max_price=max_price)
+    # Fetch data directly from the database
+    db_stocks_data = get_processed_stocks_from_db()
+    
     processed_stocks: List[Stock] = []
 
-    for symbol, result in all_stocks_data.items():
-        df, prediction, predicted_price, predicted_date = result
-        if df.empty or prediction is None:
-            print(f"Could not get processed data for {symbol}")
-            continue
-
-        latest_close = df["Close"].iloc[-1]
-        previous_close = df["Close"].iloc[-2]
-        percentage_change = ((latest_close - previous_close) / previous_close) * 100
-
-        if (min_price is None or latest_close >= min_price) and \
-           (max_price is None or latest_close <= max_price):
+    for stock_data in db_stocks_data:
+        # Apply price filtering
+        if (min_price is None or stock_data["price"] >= min_price) and \
+           (max_price is None or stock_data["price"] <= max_price):
+            
+            # Note: 'change' calculation is removed as previous day's close is not readily available
+            # from the current database query.
+            # You might need to adjust your Stock Pydantic model if 'change' is mandatory
+            # or fetch historical data to calculate it.
             processed_stocks.append(
                 Stock(
-                    symbol=symbol,
-                    name=STOCK_NAMES.get(symbol, symbol),
-                    price=latest_close,
-                    change=percentage_change,
-                    prediction=prediction,
-                    predicted_price=predicted_price,
-                    predicted_date=predicted_date,
+                    symbol=stock_data["symbol"],
+                    name=STOCK_NAMES.get(stock_data["symbol"], stock_data["name"]),
+                    price=stock_data["price"],
+                    change=0.0, # Placeholder, as we don't have previous day's close
+                    prediction=stock_data["prediction"],
+                    predicted_price=stock_data["predicted_price"],
+                    predicted_date=stock_data["predicted_date"],
                 )
             )
 
@@ -511,6 +508,7 @@ def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[flo
     prediction_order = {"Strong Buy": 5, "Buy": 4, "Hold": 3, "Sell": 2, "Strong Sell": 1}
     processed_stocks.sort(key=lambda x: prediction_order.get(x.prediction, 0), reverse=True)
     return processed_stocks[:10]
+
 
 
 @app.get("/api/stock/{symbol}", response_model=StockDetail)

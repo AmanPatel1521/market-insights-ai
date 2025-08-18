@@ -72,6 +72,50 @@ def create_tables():
     cur.close()
     conn.close()
 
+def get_processed_stocks_from_db(min_price=None, max_price=None):
+    """Retrieves processed stock data and their latest prices from the database."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    query = """
+        SELECT
+            s.symbol,
+            s.name,
+            sp.close_price,
+            s.prediction,
+            s.predicted_price,
+            s.predicted_date
+        FROM
+            stocks s
+        JOIN
+            stock_prices sp ON s.id = sp.stock_id
+        WHERE
+            sp.date = (SELECT MAX(date) FROM stock_prices WHERE stock_id = s.id)
+    """
+    params = []
+    
+    # Add price filtering if min_price or max_price are provided
+    # This will be handled in main.py after fetching all relevant data
+    
+    cur.execute(query, params)
+    rows = cur.fetchall()
+    
+    cur.close()
+    conn.close()
+
+    stocks_data = []
+    for row in rows:
+        symbol, name, close_price, prediction, predicted_price, predicted_date = row
+        stocks_data.append({
+            "symbol": symbol,
+            "name": name,
+            "price": close_price,
+            "prediction": prediction,
+            "predicted_price": predicted_price,
+            "predicted_date": predicted_date.strftime('%Y-%m-%d') if predicted_date else None
+        })
+    return stocks_data
+
 if __name__ == '__main__':
     create_tables()
     print("Database tables created successfully.")
