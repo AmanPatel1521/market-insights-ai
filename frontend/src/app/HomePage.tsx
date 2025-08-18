@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from "react";
-import { Box, CircularProgress, ThemeProvider, CssBaseline, Button } from "@mui/material";
+import { ThemeProvider, CssBaseline, Button } from "@mui/material";
 import theme from "@/components/theme";
 import StockTable from "@/components/StockTable";
 import { useRouter } from 'next/navigation';

@@ -1,8 +1,8 @@
 'use client';
 
-import { Box, Typography, Paper, Chip, List, ListItem, ListItemText, ListItemIcon, Divider, Container, CircularProgress, ThemeProvider, Grid } from '@mui/material';
-import { TrendingUp, TrendingDown, ShowChart, BarChart, Moving, Timeline } from '@mui/icons-material';
-import { Line, Chart } from 'react-chartjs-2';
+import { Box, Typography, Paper, Chip, ListItemText, ListItemIcon, Container, ThemeProvider, Grid } from '@mui/material';
+import { TrendingUp, ShowChart, Timeline } from '@mui/icons-material';
+import { Chart } from 'react-chartjs-2';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -17,7 +17,7 @@ import {
 import { CandlestickController, CandlestickElement } from 'chartjs-chart-financial';
 import { DateTime } from 'luxon';
 import 'chartjs-adapter-luxon';
-import { useState } from 'react';
+
 import theme from './theme';
 
 import zoomPlugin from 'chartjs-plugin-zoom';
@@ -249,73 +249,6 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
                 Entry Price: ₹{stock.price.toFixed(2)}
               </Typography>
             )}
-            <Box sx={{ height: 400 }}>
-              <Chart type="candlestick" data={chartData} options={chartOptions} />
-            </Box>
-          </Paper>
-        </Box>
-      </Box>
-    </ThemeProvider>
-  );
-
-  return (
-    <ThemeProvider theme={theme}>
-      <Box sx={{ p: 3, backgroundColor: 'background.default', minHeight: '100vh' }}>
-        <Typography variant="h4" component="h1" gutterBottom sx={{ color: 'primary.main' }}>
-          {stock.name} ({stock.symbol})
-        </Typography>
-        <AnyGrid container spacing={3}>
-          <AnyGrid xs={12} md={6}>
-            <Paper elevation={3} sx={{ p: 2, backgroundColor: 'background.paper' }}>
-              <Typography variant="h6" gutterBottom sx={{ color: 'secondary.main' }}>Current Data</Typography>
-              <AnyGrid container spacing={2}>
-                <AnyGrid xs={12} sm={4}>
-                  <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                    <ListItemIcon sx={{ minWidth: 40, color: stock.change >= 0 ? 'success.main' : 'error.main' }}>
-                      <TrendingUp />
-                    </ListItemIcon>
-                    <ListItemText primary="Price" secondary={`₹${stock.price.toFixed(2)}`} />
-                  </Box>
-                </AnyGrid>
-                <AnyGrid xs={12} sm={4}>
-                  <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                    <ListItemIcon sx={{ minWidth: 40, color: stock.change >= 0 ? 'success.main' : 'error.main' }}>
-                      <ShowChart />
-                    </ListItemIcon>
-                    <ListItemText primary="Change" secondary={`${stock.change.toFixed(2)}%`} />
-                  </Box>
-                </AnyGrid>
-                <AnyGrid xs={12} sm={4}>
-                  <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                    <ListItemIcon sx={{ minWidth: 40, color: 'info.main' }}>
-                      <Timeline />
-                    </ListItemIcon>
-                    <Chip
-                      label={stock.prediction}
-                      color={stock.prediction.includes('Buy') ? 'success' : 'error'}
-                      size="medium"
-                    />
-                  </Box>
-                </AnyGrid>
-              </AnyGrid>
-            </Paper>
-          </AnyGrid>
-          <AnyGrid xs={12} md={6}>
-            <Paper elevation={3} sx={{ p: 2, backgroundColor: 'background.paper' }}>
-              <Typography variant="h6" gutterBottom sx={{ color: 'secondary.main' }}>Price Prediction</Typography>
-              <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
-                <Typography variant="h3" component="p" sx={{ color: stock.predicted_price && stock.predicted_price > stock.price ? 'success.main' : 'error.main' }}>
-                  {stock.predicted_price ? `₹${stock.predicted_price.toFixed(2)}` : 'N/A'}
-                </Typography>
-                <Typography variant="body1" color="text.secondary">
-                  {stock.predicted_date ? `by ${stock.predicted_date}` : ''}
-                </Typography>
-              </Box>
-            </Paper>
-          </AnyGrid>
-        </AnyGrid>
-        <Box sx={{ mt: 3 }}>
-          <Paper elevation={3} sx={{ p: 2, backgroundColor: 'background.paper', minHeight: 450 }}>
             <Box sx={{ height: 400 }}>
               <Chart type="candlestick" data={chartData} options={chartOptions} />
             </Box>
