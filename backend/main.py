@@ -8,6 +8,10 @@ import google.generativeai as genai
 import json
 import os
 import numpy as np
+import pandas as pd
+import exchange_calendars as xcals
+from datetime import datetime
+import pytz
 from database import create_tables, get_processed_stocks_from_db
 from apscheduler.schedulers.background import BackgroundScheduler
 from financial_data_api import get_multiple_daily_prices, get_daily_prices_and_process
@@ -17,11 +21,29 @@ import pytesseract
 genai.configure(api_key=os.environ.get("GOOGLE_AI_API_KEY")) # Replace with your API key
 model = genai.GenerativeModel('gemini-1.5-flash')
 
+nse_calendar = xcals.get_calendar("XNSE")
+ist_timezone = pytz.timezone('Asia/Kolkata')
+
 app = FastAPI()
 
 scheduler = BackgroundScheduler()
 
 def update_all_stocks_job():
+    now_ist = datetime.now(ist_timezone)
+    
+    # Check if it's a market working day
+    if not nse_calendar.is_session(pd.Timestamp(now_ist)):
+        print(f"INFO: Skipping scheduled update. Not a market working day in IST: {now_ist.strftime('%Y-%m-%d')}")
+        return
+
+    # Check time window more precisely (8:45 AM to 3:45 PM)
+    start_time = now_ist.replace(hour=8, minute=45, second=0, microsecond=0)
+    end_time = now_ist.replace(hour=15, minute=45, second=0, microsecond=0)
+
+    if not (start_time <= now_ist <= end_time):
+        print(f"INFO: Skipping scheduled update. Outside market hours in IST: {now_ist.strftime('%H:%M')}")
+        return
+
     print("INFO: Running scheduled stock data update...")
     get_multiple_daily_prices(STOCK_NAMES)
     print("INFO: Scheduled stock data update complete.")
@@ -40,7 +62,7 @@ app.add_middleware(
 def on_startup():
     # This will create the tables with the new indicator columns
     create_tables()
-    scheduler.add_job(update_all_stocks_job, 'interval', minutes=10) # Schedule to run every hour
+    scheduler.add_job(update_all_stocks_job, 'cron', hour='8-15', minute='*/10', timezone='Asia/Kolkata') # Schedule to run every hour
     scheduler.start()
     print("INFO: APScheduler started. Stock data updates scheduled.")
 
