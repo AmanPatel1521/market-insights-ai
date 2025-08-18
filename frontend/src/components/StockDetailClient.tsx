@@ -164,7 +164,7 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
     },
   };
 
-  if (stock.prediction && stock.predicted_price) {
+  if (stock.prediction && stock.prediction.includes('Buy') && stock.predicted_price) {
     if (!chartOptions.plugins) {
       chartOptions.plugins = {};
     }
