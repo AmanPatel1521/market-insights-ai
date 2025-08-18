@@ -10,7 +10,10 @@ DATABASE_URL = os.environ.get('DATABASE_URL')
 def get_db_connection():
     """Establishes a connection to the PostgreSQL database."""
     if DATABASE_URL is None:
-        raise ValueError("DATABASE_URL environment variable is not set")
+        print("---- DEBUG: DUMPING ENV VARS ----")
+    print(os.environ)
+    print("---- END DEBUG ----")
+    raise ValueError("DATABASE_URL environment variable is not set")
     
     result = urlparse(DATABASE_URL)
     conn = psycopg2.connect(
