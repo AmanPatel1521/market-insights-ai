@@ -13,5 +13,3 @@ pytesseract
 Pillow
 google-generativeai
 holidays
-exchange-calendars>=4.0
-pytz
