@@ -2,6 +2,7 @@ import psycopg2
 
 import os
 from urllib.parse import urlparse
+import math
 
 # Replace with your actual PostgreSQL connection details
 # DATABASE_URL will be provided by Render
@@ -161,27 +162,29 @@ def get_stock_historical_data_from_db(symbol: str):
         (date, open_price, high_price, low_price, close_price, volume, rsi, macd, macd_signal,
          sma20, sma50, ema12, ema26, bb_upper, bb_middle, bb_lower, stoch_k, stoch_d, sma200) = row
         
-        historical_data.append({
+        # Replace NaN with None for JSON compliance
+        processed_row = {
             "date": date.strftime('%Y-%m-%d'),
-            "open": open_price,
-            "high": high_price,
-            "low": low_price,
-            "close": close_price,
-            "volume": volume,
-            "rsi": rsi,
-            "macd": macd,
-            "macd_signal": macd_signal,
-            "sma20": sma20,
-            "sma50": sma50,
-            "ema12": ema12,
-            "ema26": ema26,
-            "bb_upper": bb_upper,
-            "bb_middle": bb_middle,
-            "bb_lower": bb_lower,
-            "stoch_k": stoch_k,
-            "stoch_d": stoch_d,
-            "sma200": sma200
-        })
+            "open": open_price if not (isinstance(open_price, float) and math.isnan(open_price)) else None,
+            "high": high_price if not (isinstance(high_price, float) and math.isnan(high_price)) else None,
+            "low": low_price if not (isinstance(low_price, float) and math.isnan(low_price)) else None,
+            "close": close_price if not (isinstance(close_price, float) and math.isnan(close_price)) else None,
+            "volume": volume if not (isinstance(volume, float) and math.isnan(volume)) else None,
+            "rsi": rsi if not (isinstance(rsi, float) and math.isnan(rsi)) else None,
+            "macd": macd if not (isinstance(macd, float) and math.isnan(macd)) else None,
+            "macd_signal": macd_signal if not (isinstance(macd_signal, float) and math.isnan(macd_signal)) else None,
+            "sma20": sma20 if not (isinstance(sma20, float) and math.isnan(sma20)) else None,
+            "sma50": sma50 if not (isinstance(sma50, float) and math.isnan(sma50)) else None,
+            "ema12": ema12 if not (isinstance(ema12, float) and math.isnan(ema12)) else None,
+            "ema26": ema26 if not (isinstance(ema26, float) and math.isnan(ema26)) else None,
+            "bb_upper": bb_upper if not (isinstance(bb_upper, float) and math.isnan(bb_upper)) else None,
+            "bb_middle": bb_middle if not (isinstance(bb_middle, float) and math.isnan(bb_middle)) else None,
+            "bb_lower": bb_lower if not (isinstance(bb_lower, float) and math.isnan(bb_lower)) else None,
+            "stoch_k": stoch_k if not (isinstance(stoch_k, float) and math.isnan(stoch_k)) else None,
+            "stoch_d": stoch_d if not (isinstance(stoch_d, float) and math.isnan(stoch_d)) else None,
+            "sma200": sma200 if not (isinstance(sma200, float) and math.isnan(sma200)) else None,
+        }
+        historical_data.append(processed_row)
     return historical_data
 
 if __name__ == '__main__':
