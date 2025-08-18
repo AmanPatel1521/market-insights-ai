@@ -116,6 +116,74 @@ def get_processed_stocks_from_db(min_price=None, max_price=None):
         })
     return stocks_data
 
+def get_stock_historical_data_from_db(symbol: str):
+    """Retrieves historical price data and indicators for a given stock symbol."""
+    conn = get_db_connection()
+    cur = conn.cursor()
+
+    query = """
+        SELECT
+            sp.date,
+            sp.open_price,
+            sp.high_price,
+            sp.low_price,
+            sp.close_price,
+            sp.volume,
+            sp.rsi,
+            sp.macd,
+            sp.macd_signal,
+            sp.sma20,
+            sp.sma50,
+            sp.ema12,
+            sp.ema26,
+            sp.bb_upper,
+            sp.bb_middle,
+            sp.bb_lower,
+            sp.stoch_k,
+            sp.stoch_d,
+            sp.sma200
+        FROM
+            stock_prices sp
+        JOIN
+            stocks s ON sp.stock_id = s.id
+        WHERE
+            s.symbol = %s
+        ORDER BY sp.date;
+    """
+    cur.execute(query, (symbol,))
+    rows = cur.fetchall()
+    
+    cur.close()
+    conn.close()
+
+    historical_data = []
+    for row in rows:
+        (date, open_price, high_price, low_price, close_price, volume, rsi, macd, macd_signal,
+         sma20, sma50, ema12, ema26, bb_upper, bb_middle, bb_lower, stoch_k, stoch_d, sma200) = row
+        
+        historical_data.append({
+            "date": date.strftime('%Y-%m-%d'),
+            "open": open_price,
+            "high": high_price,
+            "low": low_price,
+            "close": close_price,
+            "volume": volume,
+            "rsi": rsi,
+            "macd": macd,
+            "macd_signal": macd_signal,
+            "sma20": sma20,
+            "sma50": sma50,
+            "ema12": ema12,
+            "ema26": ema26,
+            "bb_upper": bb_upper,
+            "bb_middle": bb_middle,
+            "bb_lower": bb_lower,
+            "stoch_k": stoch_k,
+            "stoch_d": stoch_d,
+            "sma200": sma200
+        })
+    return historical_data
+
 if __name__ == '__main__':
     create_tables()
     print("Database tables created successfully.")
