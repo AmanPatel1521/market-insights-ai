@@ -1,7 +1,5 @@
 import { Suspense } from 'react';
-import dynamic from 'next/dynamic';
-
-const DynamicStockDetailClient = dynamic(() => import('@/components/StockDetailClient'), { ssr: false });
+import StockDetailClientWrapper from './StockDetailClientWrapper';
 
 async function getStockDetail(symbol: string) {
   try {
@@ -24,7 +22,7 @@ export default async function StockDetailPage(props: {
 
   return (
     <Suspense fallback={<div>Loading...</div>}>
-      <DynamicStockDetailClient stock={stock} />
+      <StockDetailClientWrapper stock={stock} />
     </Suspense>
   );
 }
