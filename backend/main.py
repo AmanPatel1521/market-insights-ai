@@ -40,7 +40,7 @@ app.add_middleware(
 def on_startup():
     # This will create the tables with the new indicator columns
     create_tables()
-    scheduler.add_job(update_all_stocks_job, 'interval', hours=1) # Schedule to run every hour
+    scheduler.add_job(update_all_stocks_job, 'interval', minutes=10) # Schedule to run every hour
     scheduler.start()
     print("INFO: APScheduler started. Stock data updates scheduled.")
 
