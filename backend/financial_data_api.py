@@ -78,56 +78,65 @@ def save_processed_stock_to_db(symbol: str, name: str, df: pd.DataFrame, predict
         cur.close()
         conn.close()
 
-def get_daily_prices_and_process(symbol: str, name: str = None, predict_price_enabled: bool = True):
-    if name is None:
-        name = symbol.split('.')[0]
 
-    df, prediction, predicted_price, predicted_date = get_processed_stock_from_db(symbol)
-    if df is not None:
-        return df, prediction, predicted_price, predicted_date
-
-    print(f"INFO: Fetching {symbol} from yfinance API.")
-    try:
-        ticker = yf.Ticker(symbol)
-        hist = ticker.history(period="2y")
-        if hist.empty:
-            print(f"WARNING: yfinance returned no data for {symbol}.")
-            return pd.DataFrame(), None, None, None
-
-        processed_data = process_stock_data(hist, predict_price_enabled=predict_price_enabled)
-        if processed_data is None:
-            print(f"ERROR: Failed to process data for {symbol}")
-            return pd.DataFrame(), None, None, None
-
-        df, prediction, predicted_price, predicted_date = processed_data
-        save_processed_stock_to_db(symbol, name, df, prediction, predicted_price, predicted_date)
-        return df, prediction, predicted_price, predicted_date
-
-    except Exception as e:
-        print(f"ERROR: Failed to fetch/process data for {symbol}: {e}")
-        return pd.DataFrame(), None, None, None
 
 def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = None, max_price: float = None):
     all_data = {}
+    symbols_to_fetch_live = []
+
+    # First, check cache for all symbols
     for symbol, name in symbols_map.items():
+        df, prediction, predicted_price, predicted_date = get_processed_stock_from_db(symbol)
+        if df is not None:
+            all_data[symbol] = (df, prediction, predicted_price, predicted_date)
+        else:
+            symbols_to_fetch_live.append(symbol)
+            print(f"INFO: No fresh cached data for {symbol}, will fetch live.")
+
+    # Fetch live data for all symbols not in cache
+    if symbols_to_fetch_live:
+        print(f"INFO: Batch fetching {len(symbols_to_fetch_live)} symbols from yfinance API.")
         try:
-            df, prediction, predicted_price, predicted_date = get_processed_stock_from_db(symbol)
-            if df is not None:
-                if (min_price is not None and predicted_price < min_price) or \
-                   (max_price is not None and predicted_price > max_price):
-                    print(f"INFO: Skipping {symbol} as its predicted price ({predicted_price}) is outside the filter range.")
-                    continue
-                all_data[symbol] = (df, prediction, predicted_price, predicted_date)
-            else:
-                df, prediction, predicted_price, predicted_date = get_daily_prices_and_process(symbol, name)
-                if df.empty:
-                    print(f"WARNING: No data returned for {symbol}.")
-                    continue
-                if (min_price is not None and predicted_price < min_price) or \
-                   (max_price is not None and predicted_price > max_price):
-                    print(f"INFO: Skipping {symbol} as its predicted price ({predicted_price}) is outside the filter range.")
-                    continue
-                all_data[symbol] = (df, prediction, predicted_price, predicted_date)
+            # yf.download returns a multi-indexed DataFrame if multiple symbols
+            live_hist = yf.download(symbols_to_fetch_live, period="2y", group_by='ticker')
+            
+            for symbol in symbols_to_fetch_live:
+                try:
+                    # Extract single stock DataFrame
+                    if len(symbols_to_fetch_live) > 1:
+                        hist = live_hist[symbol]
+                    else: # If only one symbol, yf.download returns a regular DataFrame
+                        hist = live_hist
+                    
+                    if hist.empty or hist['Close'].isnull().all():
+                        print(f"WARNING: yfinance returned no data for {symbol} during batch fetch.")
+                        continue
+
+                    # Get the name for the symbol
+                    name = symbols_map.get(symbol, symbol.split('.')[0])
+
+                    processed_data = process_stock_data(hist, predict_price_enabled=True)
+                    if processed_data is None:
+                        print(f"ERROR: Failed to process data for {symbol} after batch fetch.")
+                        continue
+
+                    df, prediction, predicted_price, predicted_date = processed_data
+                    save_processed_stock_to_db(symbol, name, df, prediction, predicted_price, predicted_date)
+                    all_data[symbol] = (df, prediction, predicted_price, predicted_date)
+
+                except Exception as e:
+                    print(f"ERROR: Error processing {symbol} from batch data: {e}")
         except Exception as e:
-            print(f"ERROR: Unhandled error processing {symbol}: {e}")
-    return all_data
+            print(f"ERROR: Failed to batch fetch from yfinance: {e}")
+
+    # Apply price filtering and return
+    filtered_data = {}
+    for symbol, data_tuple in all_data.items():
+        df, prediction, predicted_price, predicted_date = data_tuple
+        if (min_price is None or predicted_price >= min_price) and \
+           (max_price is None or predicted_price <= max_price):
+            filtered_data[symbol] = data_tuple
+        else:
+            print(f"INFO: Skipping {symbol} as its predicted price ({predicted_price}) is outside the filter range.")
+            
+    return filtered_data

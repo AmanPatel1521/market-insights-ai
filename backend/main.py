@@ -10,7 +10,7 @@ import os
 import numpy as np
 from database import create_tables, get_processed_stocks_from_db
 from apscheduler.schedulers.background import BackgroundScheduler
-from financial_data_api import get_multiple_daily_prices, get_daily_prices_and_process
+from financial_data_api import get_multiple_daily_prices
 import pytesseract
 
 # Configure the generative AI model
