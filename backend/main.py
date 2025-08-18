@@ -21,7 +21,7 @@ import pytesseract
 genai.configure(api_key=os.environ.get("GOOGLE_AI_API_KEY")) # Replace with your API key
 model = genai.GenerativeModel('gemini-1.5-flash')
 
-nse_calendar = xcals.get_calendar("XNSE")
+nse_calendar = xcals.get_calendar("NSE")
 ist_timezone = pytz.timezone('Asia/Kolkata')
 
 app = FastAPI()
