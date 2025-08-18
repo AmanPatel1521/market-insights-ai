@@ -6,8 +6,10 @@ import { Suspense } from 'react';
 // Dynamically import StockDetailClient with ssr: false
 const DynamicStockDetailClient = dynamic(() => import('@/components/StockDetailClient'), { ssr: false });
 
+import type { StockDetailData } from '@/components/StockDetailClient';
+
 interface StockDetailClientWrapperProps {
-  stock: any; // Use a more specific type if available, or StockDetailData
+  stock: StockDetailData | null; // Use a more specific type if available, or StockDetailData
 }
 
 export default function StockDetailClientWrapper({ stock }: StockDetailClientWrapperProps) {
