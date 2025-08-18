@@ -164,27 +164,27 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
     },
   };
 
-  if (stock.prediction && stock.prediction.includes('Buy') && stock.predicted_price) {
-    if (!chartOptions.plugins) {
-      chartOptions.plugins = {};
-    }
-    chartOptions.plugins.annotation = {
-      annotations: {
-        exit: {
-          type: 'line',
-          yMin: stock.predicted_price,
-          yMax: stock.predicted_price,
-          borderColor: 'rgb(75, 192, 192)',
-          borderWidth: 2,
-          label: {
-            display: true,
-            position: 'end',
-            backgroundColor: 'rgba(75, 192, 192, 0.25)'
-          }
-        }
-      }
-    };
-  }
+    // if (stock.prediction && stock.prediction.includes('Buy') && stock.predicted_price) {
+  //   if (!chartOptions.plugins) {
+  //     chartOptions.plugins = {};
+  //   }
+  //   chartOptions.plugins.annotation = {
+  //     annotations: {
+  //       exit: {
+  //         type: 'line',
+  //         yMin: stock.predicted_price,
+  //         yMax: stock.predicted_price,
+  //         borderColor: 'rgb(75, 192, 192)',
+  //         borderWidth: 2,
+  //         label: {
+  //           display: true,
+  //           position: 'end',
+  //           backgroundColor: 'rgba(75, 192, 192, 0.25)'
+  //         }
+  //       }
+  //     }
+  //   };
+  // }
 
   return (
     <ThemeProvider theme={theme}>
