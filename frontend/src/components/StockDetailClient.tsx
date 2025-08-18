@@ -63,7 +63,7 @@ interface HistoricalDataPoint {
   sma200?: number;
 }
 
-interface StockDetailData {
+export interface StockDetailData {
   symbol: string;
   name: string;
   price: number;
