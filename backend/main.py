@@ -516,9 +516,10 @@ def get_stock_detail(symbol: str):
     yf_symbol = symbol.upper()
     
     # Get latest stock data and prediction
-    stock_data = get_processed_stocks_from_db(yf_symbol)
-    if not stock_data:
+    stock_data_list = get_processed_stocks_from_db(yf_symbol)
+    if not stock_data_list:
         raise HTTPException(status_code=404, detail=f"Stock symbol {symbol} not found or data not processed.")
+    stock_data = stock_data_list[0]
 
     # Get historical data
     historical_data_list = get_stock_historical_data_from_db(yf_symbol)
