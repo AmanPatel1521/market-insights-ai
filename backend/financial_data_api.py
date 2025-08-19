@@ -4,7 +4,6 @@ from datetime import datetime, timedelta, timezone
 from database import get_db_connection
 from psycopg2.extras import execute_values
 from data_processing import process_stock_data
-import concurrent.futures
 
 DB_COLUMNS = [
     'Date', 'Open', 'High', 'Low', 'Close', 'Volume', 'RSI', 'MACD', 'MACD_Signal',
@@ -54,27 +53,6 @@ def save_processed_stock_to_db(symbol: str, name: str, df: pd.DataFrame, predict
         conn.close()
 
 
-def process_and_save_stock(symbol, hist, symbols_map):
-    try:
-        if hist.empty or hist['Close'].isnull().all():
-            print(f"WARNING: yfinance returned no data for {symbol} during batch fetch.")
-            return None
-
-        name = symbols_map.get(symbol, symbol.split('.')[0])
-
-        processed_data = process_stock_data(hist, predict_price_enabled=True)
-        if processed_data is None:
-            print(f"ERROR: Failed to process data for {symbol} after batch fetch.")
-            return None
-
-        df, prediction, predicted_price, predicted_date = processed_data
-        save_processed_stock_to_db(symbol, name, df, prediction, predicted_price, predicted_date)
-        return symbol, (df, prediction, predicted_price, predicted_date)
-
-    except Exception as e:
-        print(f"ERROR: Error processing {symbol} from batch data: {e}")
-        return None
-
 def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = None, max_price: float = None):
     all_data = {}
     symbols_to_fetch_live = list(symbols_map.keys())
@@ -88,20 +66,30 @@ def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = No
             live_hist = None
 
         if live_hist is not None:
-            with concurrent.futures.ProcessPoolExecutor() as executor:
-                futures = []
-                for symbol in symbols_to_fetch_live:
+            for symbol in symbols_to_fetch_live:
+                try:
                     if len(symbols_to_fetch_live) > 1:
                         hist = live_hist[symbol]
                     else:
                         hist = live_hist
-                    futures.append(executor.submit(process_and_save_stock, symbol, hist, symbols_map))
+                    
+                    if hist.empty or hist['Close'].isnull().all():
+                        print(f"WARNING: yfinance returned no data for {symbol} during batch fetch.")
+                        continue
 
-                for future in concurrent.futures.as_completed(futures):
-                    result = future.result()
-                    if result:
-                        symbol, data_tuple = result
-                        all_data[symbol] = data_tuple
+                    name = symbols_map.get(symbol, symbol.split('.')[0])
+
+                    processed_data = process_stock_data(hist, predict_price_enabled=True)
+                    if processed_data is None:
+                        print(f"ERROR: Failed to process data for {symbol} after batch fetch.")
+                        continue
+
+                    df, prediction, predicted_price, predicted_date = processed_data
+                    save_processed_stock_to_db(symbol, name, df, prediction, predicted_price, predicted_date)
+                    all_data[symbol] = (df, prediction, predicted_price, predicted_date)
+
+                except Exception as e:
+                    print(f"ERROR: Error processing {symbol} from batch data: {e}")
 
     filtered_data = {}
     for symbol, data_tuple in all_data.items():
@@ -113,3 +101,4 @@ def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = No
             print(f"INFO: Skipping {symbol} as its predicted price ({predicted_price}) is outside the filter range.")
             
     return filtered_data
+
