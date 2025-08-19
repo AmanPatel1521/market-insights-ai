@@ -478,6 +478,9 @@ def health_check():
 
 @app.get("/api/top-10-stocks", response_model=List[Stock])
 def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[float] = None):
+    # Trigger an update for all stocks
+    get_multiple_daily_prices(STOCK_NAMES)
+
     # Fetch data directly from the database
     db_stocks_data = get_processed_stocks_from_db()
     
@@ -512,6 +515,9 @@ def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[flo
 def get_stock_detail(symbol: str):
     print(f"Fetching stock detail for symbol: {symbol}")
     yf_symbol = symbol.upper()
+
+    # Trigger an update for the specific stock
+    get_multiple_daily_prices({yf_symbol: STOCK_NAMES.get(yf_symbol, yf_symbol)})
     
     # Get latest stock data and prediction
     stock_data_list = get_processed_stocks_from_db(symbol=yf_symbol)
