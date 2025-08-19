@@ -12,32 +12,6 @@ DB_COLUMNS = [
 ]
 
 def get_processed_stock_from_db(symbol: str):
-    conn = get_db_connection()
-    cur = conn.cursor()
-    cur.execute("""
-        SELECT id, last_updated, prediction, predicted_price, predicted_date 
-        FROM stocks WHERE symbol = %s
-    """, (symbol,))
-    stock_record = cur.fetchone()
-
-    if stock_record:
-        stock_id, last_updated, prediction, predicted_price, predicted_date = stock_record
-        if last_updated and last_updated > datetime.now(timezone.utc) - timedelta(minutes=10):
-            query_cols = ", ".join([f"{col.lower()}_price" if col in ['Open', 'High', 'Low', 'Close'] else col.lower() for col in DB_COLUMNS[1:]])
-            cur.execute(f"SELECT date, {query_cols} FROM stock_prices WHERE stock_id = %s ORDER BY date", (stock_id,))
-            price_records = cur.fetchall()
-            if price_records:
-                df = pd.DataFrame(price_records, columns=DB_COLUMNS)
-                df['Date'] = pd.to_datetime(df['Date'])
-                df.set_index('Date', inplace=True)
-                cur.close()
-                conn.close()
-                print(f"SUCCESS: Found fresh cached data for {symbol}")
-                return df, prediction, predicted_price, predicted_date.strftime('%Y-%m-%d') if predicted_date else None
-
-    cur.close()
-    conn.close()
-    print(f"INFO: No fresh cached data for {symbol}, will fetch and process.")
     return None, None, None, None
 
 def save_processed_stock_to_db(symbol: str, name: str, df: pd.DataFrame, prediction: str, predicted_price: float, predicted_date: str):
@@ -82,37 +56,24 @@ def save_processed_stock_to_db(symbol: str, name: str, df: pd.DataFrame, predict
 
 def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = None, max_price: float = None):
     all_data = {}
-    symbols_to_fetch_live = []
+    symbols_to_fetch_live = list(symbols_map.keys())
 
-    # First, check cache for all symbols
-    for symbol, name in symbols_map.items():
-        df, prediction, predicted_price, predicted_date = get_processed_stock_from_db(symbol)
-        if df is not None:
-            all_data[symbol] = (df, prediction, predicted_price, predicted_date)
-        else:
-            symbols_to_fetch_live.append(symbol)
-            print(f"INFO: No fresh cached data for {symbol}, will fetch live.")
-
-    # Fetch live data for all symbols not in cache
     if symbols_to_fetch_live:
         print(f"INFO: Batch fetching {len(symbols_to_fetch_live)} symbols from yfinance API.")
         try:
-            # yf.download returns a multi-indexed DataFrame if multiple symbols
             live_hist = yf.download(symbols_to_fetch_live, period="2y", group_by='ticker')
             
             for symbol in symbols_to_fetch_live:
                 try:
-                    # Extract single stock DataFrame
                     if len(symbols_to_fetch_live) > 1:
                         hist = live_hist[symbol]
-                    else: # If only one symbol, yf.download returns a regular DataFrame
+                    else:
                         hist = live_hist
                     
                     if hist.empty or hist['Close'].isnull().all():
                         print(f"WARNING: yfinance returned no data for {symbol} during batch fetch.")
                         continue
 
-                    # Get the name for the symbol
                     name = symbols_map.get(symbol, symbol.split('.')[0])
 
                     processed_data = process_stock_data(hist, predict_price_enabled=True)
@@ -129,7 +90,6 @@ def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = No
         except Exception as e:
             print(f"ERROR: Failed to batch fetch from yfinance: {e}")
 
-    # Apply price filtering and return
     filtered_data = {}
     for symbol, data_tuple in all_data.items():
         df, prediction, predicted_price, predicted_date = data_tuple
