@@ -61,8 +61,12 @@ def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = No
     if symbols_to_fetch_live:
         print(f"INFO: Batch fetching {len(symbols_to_fetch_live)} symbols from yfinance API.")
         try:
-            live_hist = yf.download(symbols_to_fetch_live, period="2y", group_by='ticker')
-            
+            live_hist = yf.download(symbols_to_fetch_live, period="2y", group_by='ticker', auto_adjust=False)
+        except Exception as e:
+            print(f"ERROR: yfinance download failed: {e}")
+            live_hist = None
+
+        if live_hist is not None:
             for symbol in symbols_to_fetch_live:
                 try:
                     if len(symbols_to_fetch_live) > 1:
@@ -87,8 +91,6 @@ def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = No
 
                 except Exception as e:
                     print(f"ERROR: Error processing {symbol} from batch data: {e}")
-        except Exception as e:
-            print(f"ERROR: Failed to batch fetch from yfinance: {e}")
 
     filtered_data = {}
     for symbol, data_tuple in all_data.items():
