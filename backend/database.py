@@ -73,7 +73,7 @@ def create_tables():
     cur.close()
     conn.close()
 
-def get_processed_stocks_from_db(min_price=None, max_price=None):
+def get_processed_stocks_from_db(symbol: str = None, min_price=None, max_price=None):
     """Retrieves processed stock data and their latest prices from the database."""
     conn = get_db_connection()
     cur = conn.cursor()
@@ -103,8 +103,12 @@ def get_processed_stocks_from_db(min_price=None, max_price=None):
             lp.date = (SELECT MAX(date) FROM stock_prices WHERE stock_id = s.id)
     """
     params = []
+
+    if symbol:
+        query += " AND s.symbol = %s"
+        params.append(symbol)
     
-    cur.execute(query, params)
+    cur.execute(query, tuple(params))
     rows = cur.fetchall()
     
     cur.close()

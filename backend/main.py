@@ -510,13 +510,16 @@ def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[flo
 
 @app.get("/api/stock/{symbol}", response_model=StockDetail)
 def get_stock_detail(symbol: str):
+    print(f"Fetching stock detail for symbol: {symbol}")
     yf_symbol = symbol.upper()
     
     # Get latest stock data and prediction
-    stock_data_list = get_processed_stocks_from_db(yf_symbol)
+    stock_data_list = get_processed_stocks_from_db(symbol=yf_symbol)
+    print(f"Found {len(stock_data_list)} stocks in DB for symbol {yf_symbol}")
     if not stock_data_list:
         raise HTTPException(status_code=404, detail=f"Stock symbol {symbol} not found or data not processed.")
     stock_data = stock_data_list[0]
+    print(f"Stock data from DB: {stock_data}")
 
     # Get historical data
     historical_data_list = get_stock_historical_data_from_db(yf_symbol)
@@ -530,7 +533,7 @@ def get_stock_detail(symbol: str):
         if latest_price is not None and previous_price is not None:
             change = latest_price - previous_price
 
-    return StockDetail(
+    response_data = StockDetail(
         symbol=stock_data["symbol"],
         name=stock_data["name"],
         price=stock_data["price"],
@@ -540,6 +543,8 @@ def get_stock_detail(symbol: str):
         predicted_date=stock_data["predicted_date"],
         historical_data=historical_data_list,
     )
+    print(f"Returning stock detail: {response_data.symbol}")
+    return response_data
 
 @app.post("/api/predict-from-image", response_model=ImagePredictionResponse)
 async def predict_from_image(file: UploadFile = File(...)):
