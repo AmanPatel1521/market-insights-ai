@@ -95,7 +95,7 @@ def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = No
     for symbol, data_tuple in all_data.items():
         df, prediction, predicted_price, predicted_date = data_tuple
         if (min_price is None or predicted_price >= min_price) and \
-           (max_price is None or predicted_price <= max_price):: 
+           (max_price is None or predicted_price <= max_price): 
            (max_price is None or predicted_price <= max_price):
             filtered_data[symbol] = data_tuple
         else:
