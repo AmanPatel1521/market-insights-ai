@@ -79,24 +79,30 @@ def get_processed_stocks_from_db(min_price=None, max_price=None):
     cur = conn.cursor()
 
     query = """
+        WITH latest_prices AS (
+            SELECT
+                stock_id,
+                date,
+                close_price,
+                LAG(close_price, 1) OVER (PARTITION BY stock_id ORDER BY date) as prev_close_price
+            FROM stock_prices
+        )
         SELECT
             s.symbol,
             s.name,
-            sp.close_price,
+            lp.close_price,
             s.prediction,
             s.predicted_price,
-            s.predicted_date
+            s.predicted_date,
+            (lp.close_price - lp.prev_close_price) as change
         FROM
             stocks s
         JOIN
-            stock_prices sp ON s.id = sp.stock_id
+            latest_prices lp ON s.id = lp.stock_id
         WHERE
-            sp.date = (SELECT MAX(date) FROM stock_prices WHERE stock_id = s.id)
+            lp.date = (SELECT MAX(date) FROM stock_prices WHERE stock_id = s.id)
     """
     params = []
-    
-    # Add price filtering if min_price or max_price are provided
-    # This will be handled in main.py after fetching all relevant data
     
     cur.execute(query, params)
     rows = cur.fetchall()
@@ -106,14 +112,15 @@ def get_processed_stocks_from_db(min_price=None, max_price=None):
 
     stocks_data = []
     for row in rows:
-        symbol, name, close_price, prediction, predicted_price, predicted_date = row
+        symbol, name, close_price, prediction, predicted_price, predicted_date, change = row
         stocks_data.append({
             "symbol": symbol,
             "name": name,
             "price": close_price,
             "prediction": prediction,
             "predicted_price": predicted_price,
-            "predicted_date": predicted_date.strftime('%Y-%m-%d') if predicted_date else None
+            "predicted_date": predicted_date.strftime('%Y-%m-%d') if predicted_date else None,
+            "change": change if change is not None else 0.0
         })
     return stocks_data
 

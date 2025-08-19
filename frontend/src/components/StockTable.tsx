@@ -153,7 +153,7 @@ export default function StockTable({ initialStocks, loading, priceRange, onPrice
                   <TableCell>{stock.name}</TableCell>
                   <TableCell>₹{stock.price.toFixed(2)}</TableCell>
                   <TableCell sx={{ color: stock.change >= 0 ? 'success.main' : 'error.main', fontWeight: 'medium' }}>
-                    {stock.change.toFixed(2)}
+                    {stock.price ? ((stock.change / (stock.price - stock.change)) * 100).toFixed(2) : '0.00'}
                   </TableCell>
                   <TableCell>
                     <Chip label={stock.prediction} color={getPredictionChipColor(stock.prediction)} size="small" />

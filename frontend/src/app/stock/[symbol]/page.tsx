@@ -1,9 +1,8 @@
-import { Suspense } from 'react';
 import StockDetailClientWrapper from './StockDetailClientWrapper';
 
 async function getStockDetail(symbol: string) {
   try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/stock/${symbol}`, { cache: 'no-store' });
+    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/stock-detail/${symbol}`, { cache: 'no-store' });
     if (!res.ok) {
       throw new Error(`HTTP error! status: ${res.status}`);
     }
@@ -21,8 +20,6 @@ export default async function StockDetailPage(props: {
   const stock = await getStockDetail(symbol);
 
   return (
-    <Suspense fallback={<div>Loading...</div>}>
       <StockDetailClientWrapper stock={stock} />
-    </Suspense>
   );
 }

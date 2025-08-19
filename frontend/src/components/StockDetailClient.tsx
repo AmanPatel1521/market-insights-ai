@@ -210,7 +210,7 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
                     <ListItemIcon sx={{ minWidth: 40, color: stock.change >= 0 ? 'success.main' : 'error.main' }}>
                       <ShowChart />
                     </ListItemIcon>
-                    <ListItemText primary="Change" secondary={`${stock.change.toFixed(2)}%`} />
+                    <ListItemText primary="Change" secondary={`${stock.price ? ((stock.change / (stock.price - stock.change)) * 100).toFixed(2) : '0.00'}%`} />
                   </Box>
                 </AnyGrid>
                 <AnyGrid xs={12} sm={4}>

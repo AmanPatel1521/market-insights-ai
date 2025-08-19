@@ -488,16 +488,12 @@ def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[flo
         if (min_price is None or stock_data["price"] >= min_price) and \
            (max_price is None or stock_data["price"] <= max_price):
             
-            # Note: 'change' calculation is removed as previous day's close is not readily available
-            # from the current database query.
-            # You might need to adjust your Stock Pydantic model if 'change' is mandatory
-            # or fetch historical data to calculate it.
             processed_stocks.append(
                 Stock(
                     symbol=stock_data["symbol"],
                     name=STOCK_NAMES.get(stock_data["symbol"], stock_data["name"]),
                     price=stock_data["price"],
-                    change=0.0, # Placeholder, as we don't have previous day's close
+                    change=stock_data["change"],
                     prediction=stock_data["prediction"],
                     predicted_price=stock_data["predicted_price"],
                     predicted_date=stock_data["predicted_date"],
@@ -508,6 +504,7 @@ def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[flo
     prediction_order = {"Strong Buy": 5, "Buy": 4, "Hold": 3, "Sell": 2, "Strong Sell": 1}
     processed_stocks.sort(key=lambda x: prediction_order.get(x.prediction, 0), reverse=True)
     return processed_stocks[:10]
+
 
 
 
@@ -526,16 +523,18 @@ def get_stock_detail(symbol: str):
     if not historical_data_list:
         raise HTTPException(status_code=404, detail=f"Historical data for {symbol} not found.")
 
-    # The 'change' calculation is removed as previous day's close is not readily available
-    # from the current database query.
-    # You might need to adjust your Stock Pydantic model if 'change' is mandatory
-    # or fetch historical data to calculate it.
-    
+    change = 0.0
+    if len(historical_data_list) >= 2:
+        latest_price = historical_data_list[-1]['close']
+        previous_price = historical_data_list[-2]['close']
+        if latest_price is not None and previous_price is not None:
+            change = latest_price - previous_price
+
     return StockDetail(
         symbol=stock_data["symbol"],
         name=stock_data["name"],
         price=stock_data["price"],
-        change=0.0, # Placeholder
+        change=change,
         prediction=stock_data["prediction"],
         predicted_price=stock_data["predicted_price"],
         predicted_date=stock_data["predicted_date"],
