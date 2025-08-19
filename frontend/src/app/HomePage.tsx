@@ -29,7 +29,7 @@ export default function HomePage() {
         url += `?min_price=${min}&max_price=${max}`;
       }
       try {
-        const res = await fetch(url);
+        const res = await fetch(url, { cache: 'no-store' });
         const data = await res.json();
         setStocks(data);
       } catch (error) {

@@ -154,10 +154,16 @@ def process_stock_data(df: pd.DataFrame, predict_price_enabled: bool = True) -> 
         score -= 1.5
 
     # Prediction
-    if score >= 1:
+    if score >= 3:
+        prediction = "Strong Buy"
+    elif score >= 1:
         prediction = "Buy"
-    else:
+    elif score > -1:
+        prediction = "Hold"
+    elif score > -3:
         prediction = "Sell"
+    else:
+        prediction = "Strong Sell"
 
     if predict_price_enabled:
         predicted_price, predicted_date = predict_price(df)
