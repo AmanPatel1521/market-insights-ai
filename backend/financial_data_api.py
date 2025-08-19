@@ -22,7 +22,7 @@ def get_processed_stock_from_db(symbol: str):
 
     if stock_record:
         stock_id, last_updated, prediction, predicted_price, predicted_date = stock_record
-        if last_updated and last_updated > datetime.now(timezone.utc) - timedelta(hours=1):
+        if last_updated and last_updated > datetime.now(timezone.utc) - timedelta(minutes=10):
             query_cols = ", ".join([f"{col.lower()}_price" if col in ['Open', 'High', 'Low', 'Close'] else col.lower() for col in DB_COLUMNS[1:]])
             cur.execute(f"SELECT date, {query_cols} FROM stock_prices WHERE stock_id = %s ORDER BY date", (stock_id,))
             price_records = cur.fetchall()
