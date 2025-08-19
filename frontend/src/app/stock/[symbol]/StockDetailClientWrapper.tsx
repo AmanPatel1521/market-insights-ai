@@ -1,40 +1,21 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import StockDetailClient, { StockDetailData } from '@/components/StockDetailClient';
+import dynamic from 'next/dynamic';
+import { Suspense } from 'react';
+
+// Dynamically import StockDetailClient with ssr: false
+const DynamicStockDetailClient = dynamic(() => import('@/components/StockDetailClient'), { ssr: false });
+
+import type { StockDetailData } from '@/components/StockDetailClient';
 
 interface StockDetailClientWrapperProps {
-  symbol: string;
+  stock: StockDetailData | null; // Use a more specific type if available, or StockDetailData
 }
 
-export default function StockDetailClientWrapper({ symbol }: StockDetailClientWrapperProps) {
-  const [stock, setStock] = useState<StockDetailData | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const fetchStockDetail = async () => {
-      setLoading(true);
-      try {
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/stock-detail/${symbol}`);
-        if (!res.ok) {
-          throw new Error(`Failed to fetch stock detail: ${res.statusText}`);
-        }
-        const data = await res.json();
-        setStock(data);
-      } catch (error) {
-        console.error(error);
-        setStock(null);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchStockDetail();
-  }, [symbol]);
-
-  if (loading) {
-    return <div>Loading...</div>;
-  }
-
-  return <StockDetailClient stock={stock} />;
+export default function StockDetailClientWrapper({ stock }: StockDetailClientWrapperProps) {
+  return (
+    <Suspense fallback={<div>Loading client component...</div>}>
+      <DynamicStockDetailClient stock={stock} />
+    </Suspense>
+  );
 }
