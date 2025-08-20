@@ -54,7 +54,7 @@ def save_processed_stock_to_db(symbol: str, name: str, df: pd.DataFrame, predict
         conn.close()
 
 
-def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = None, max_price: float = None):
+def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = None, max_price: float = None, model_type: str = 'random_forest'):
     all_data = {}
     symbols_to_fetch_live = list(symbols_map.keys())
 
@@ -87,7 +87,7 @@ def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = No
 
                     name = symbols_map.get(symbol, symbol.split('.')[0])
 
-                    processed_data = process_stock_data(hist, predict_price_enabled=True)
+                    processed_data = process_stock_data(hist, predict_price_enabled=True, model_type=model_type)
                     if processed_data is None:
                         print(f"ERROR: Failed to process data for {symbol} after batch fetch.")
                         continue
