@@ -3,7 +3,32 @@
 import { createChart, ColorType } from 'lightweight-charts';
 import { useEffect, useRef } from 'react';
 
-export const TradingViewChart = (props) => {
+interface TradingViewChartProps {
+  data: any[];
+  rsiData?: any[];
+  macdData?: any[];
+  macdSignalData?: any[];
+  sma20Data?: any[];
+  sma50Data?: any[];
+  sma200Data?: any[];
+  ema12Data?: any[];
+  ema26Data?: any[];
+  bbUpperData?: any[];
+  bbMiddleData?: any[];
+  bbLowerData?: any[];
+  stochKData?: any[];
+  stochDData?: any[];
+  adxData?: any[];
+  cciData?: any[];
+  ichimokuAData?: any[];
+  ichimokuBData?: any[];
+  ichimokuBaseLineData?: any[];
+  ichimokuConversionLineData?: any[];
+  visibleIndicators: any;
+  colors?: any;
+}
+
+export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
   const {
     data,
     rsiData,
