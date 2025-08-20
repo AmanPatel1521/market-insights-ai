@@ -225,17 +225,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
         chart.remove();
       };
     },
-        [data,
-      rsiData, macdData, macdSignalData,
-      sma20Data, sma50Data, sma200Data,
-      ema12Data, ema26Data,
-      bbUpperData, bbMiddleData, bbLowerData,
-      stochKData, stochDData,
-      adxData, cciData,
-      ichimokuAData, ichimokuBData, ichimokuBaseLineData, ichimokuConversionLineData,
-      visibleIndicators,
-      backgroundColor, lineColor, textColor, areaTopColor, areaBottomColor
-    ]
+        [data, visibleIndicators, props]
   );
 
   return (
