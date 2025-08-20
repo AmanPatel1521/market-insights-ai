@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from "react";
-import { ThemeProvider, CssBaseline, Button } from "@mui/material";
+import { ThemeProvider, CssBaseline, Button, TextField } from "@mui/material";
 import theme from "@/components/theme";
 import StockTable from "@/components/StockTable";
 import { useRouter } from 'next/navigation';
@@ -18,15 +18,18 @@ export default function HomePage() {
   const [stocks, setStocks] = useState<Stock[]>([]);
   const [loading, setLoading] = useState(true);
   const [priceRange, setPriceRange] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
   const router = useRouter();
 
   useEffect(() => {
     const fetchStocks = async () => {
       setLoading(true);
       let url = `${process.env.NEXT_PUBLIC_API_URL}/api/top-10-stocks`;
-      if (priceRange !== 'All') {
+      if (searchQuery) {
+        url = `${process.env.NEXT_PUBLIC_API_URL}/api/search-stocks?query=${searchQuery}`;
+      } else if (priceRange !== 'All') {
         const [min, max] = priceRange.split('-');
-        url += `?min_price=${min}&max_price=${max}`;
+        url = `${process.env.NEXT_PUBLIC_API_URL}/api/top-10-stocks?min_price=${min}&max_price=${max}`;
       }
       try {
         const res = await fetch(url, { cache: 'no-store' });
@@ -40,7 +43,11 @@ export default function HomePage() {
     };
 
     fetchStocks();
-  }, [priceRange]);
+  }, [priceRange, searchQuery]);
+
+  const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setSearchQuery(event.target.value);
+  };
 
   return (
     <ThemeProvider theme={theme}>
@@ -48,6 +55,14 @@ export default function HomePage() {
       <Button variant="contained" onClick={() => router.push('/predict')} sx={{ mb: 2 }}>
         Predict from Chart Image
       </Button>
+      <TextField
+        label="Search Stocks"
+        variant="outlined"
+        fullWidth
+        value={searchQuery}
+        onChange={handleSearchChange}
+        sx={{ mb: 2 }}
+      />
       <StockTable 
         initialStocks={stocks} 
         loading={loading}
