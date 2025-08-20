@@ -1,42 +1,10 @@
 'use client';
 
-import { Box, Typography, Paper, Chip, ListItemText, ListItemIcon, Container, ThemeProvider, Grid } from '@mui/material';
+import { useState } from 'react';
+import { Box, Typography, Paper, Chip, ListItemText, ListItemIcon, Container, ThemeProvider, Grid, Checkbox, FormControlLabel } from '@mui/material';
 import { TrendingUp, ShowChart, Timeline } from '@mui/icons-material';
-import { Chart } from 'react-chartjs-2';
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Title,
-  Tooltip,
-  Legend,
-  TimeScale,
-} from 'chart.js';
-import { CandlestickController, CandlestickElement } from 'chartjs-chart-financial';
-import { DateTime } from 'luxon';
-import 'chartjs-adapter-luxon';
-
+import { TradingViewChart } from './TradingViewChart';
 import theme from './theme';
-
-import zoomPlugin from 'chartjs-plugin-zoom';
-import annotationPlugin from 'chartjs-plugin-annotation';
-
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Title,
-  Tooltip,
-  Legend,
-  TimeScale,
-  CandlestickController,
-  CandlestickElement,
-  zoomPlugin,
-  annotationPlugin
-);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const AnyGrid = Grid as any;
@@ -61,6 +29,12 @@ interface HistoricalDataPoint {
   stoch_k?: number;
   stoch_d?: number;
   sma200?: number;
+  adx?: number;
+  cci?: number;
+  ichimoku_a?: number;
+  ichimoku_b?: number;
+  ichimoku_base_line?: number;
+  ichimoku_conversion_line?: number;
 }
 
 export interface StockDetailData {
@@ -79,6 +53,18 @@ interface StockDetailClientProps {
 }
 
 export default function StockDetailClient({ stock }: StockDetailClientProps) {
+  const [visibleIndicators, setVisibleIndicators] = useState({
+    rsi: false,
+    macd: false,
+    sma: false,
+    ema: false,
+    bb: false,
+    stoch: false,
+    adx: false,
+    cci: false,
+    ichimoku: false,
+  });
+
   if (!stock) {
     return (
       <ThemeProvider theme={theme}>
@@ -89,102 +75,40 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
     );
   }
 
-  const sixMonthsAgo = DateTime.now().minus({ months: 6 });
-  const filteredData = stock.historical_data.filter(data => DateTime.fromISO(data.date) >= sixMonthsAgo);
-
-  const chartData = {
-    datasets: [
-      {
-        label: 'OHLC',
-        data: filteredData.map(data => ({
-          x: DateTime.fromISO(data.date).valueOf(),
-          o: data.open,
-          h: data.high,
-          l: data.low,
-          c: data.close,
-        })),
-        borderColor: '#90caf9',
-        borderWidth: 1,
-      },
-    ],
+  const handleIndicatorChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setVisibleIndicators({
+      ...visibleIndicators,
+      [event.target.name]: event.target.checked,
+    });
   };
 
-  const chartOptions: import('chart.js').ChartOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    scales: {
-      x: {
-        type: 'time' as const,
-        time: {
-          unit: 'day' as const,
-        },
-        grid: {
-          color: 'rgba(255, 255, 255, 0.1)',
-        },
-        ticks: {
-          color: '#fff',
-        },
-      },
-      y: {
-        grid: {
-          color: 'rgba(255, 255, 255, 0.1)',
-        },
-        ticks: {
-          color: '#fff',
-        },
-      },
-    },
-    plugins: {
-      legend: {
-        display: false,
-      },
-      title: {
-        display: true,
-        text: `${stock.name} Candlestick Chart`,
-        color: '#fff',
-        font: {
-          size: 18,
-        },
-      },
-      zoom: {
-        pan: {
-          enabled: true,
-          mode: 'x' as const,
-        },
-        zoom: {
-          wheel: {
-            enabled: true,
-          },
-          pinch: {
-            enabled: true
-          },
-          mode: 'x' as const,
-        }
-      }
-    },
-  };
+  const ohlcData = stock.historical_data.map(data => ({
+    time: data.date,
+    open: data.open,
+    high: data.high,
+    low: data.low,
+    close: data.close,
+  }));
 
-    // if (stock.prediction && stock.prediction.includes('Buy') && stock.predicted_price) {
-  //   if (!chartOptions.plugins) {
-  //     chartOptions.plugins = {};
-  //   }
-  //   chartOptions.plugins.annotation = {
-  //     annotations: {
-  //       exit: {
-  //         type: 'line',
-  //         yMin: stock.predicted_price,
-  //         yMax: stock.predicted_price,
-  //         borderColor: 'rgb(75, 192, 192)',
-  //         borderWidth: 2,
-  //         label: {
-  //           display: true,
-  //           position: 'end',
-  //           backgroundColor: 'rgba(75, 192, 192, 0.25)'
-  //         }
-  //       }
-  //     }
-  //   };
-  // }
+  const rsiData = stock.historical_data.map(data => ({ time: data.date, value: data.rsi })).filter(d => d.value);
+  const macdData = stock.historical_data.map(data => ({ time: data.date, value: data.macd })).filter(d => d.value);
+  const macdSignalData = stock.historical_data.map(data => ({ time: data.date, value: data.macd_signal })).filter(d => d.value);
+  const sma20Data = stock.historical_data.map(data => ({ time: data.date, value: data.sma20 })).filter(d => d.value);
+  const sma50Data = stock.historical_data.map(data => ({ time: data.date, value: data.sma50 })).filter(d => d.value);
+  const sma200Data = stock.historical_data.map(data => ({ time: data.date, value: data.sma200 })).filter(d => d.value);
+  const ema12Data = stock.historical_data.map(data => ({ time: data.date, value: data.ema12 })).filter(d => d.value);
+  const ema26Data = stock.historical_data.map(data => ({ time: data.date, value: data.ema26 })).filter(d => d.value);
+  const bbUpperData = stock.historical_data.map(data => ({ time: data.date, value: data.bb_upper })).filter(d => d.value);
+  const bbMiddleData = stock.historical_data.map(data => ({ time: data.date, value: data.bb_middle })).filter(d => d.value);
+  const bbLowerData = stock.historical_data.map(data => ({ time: data.date, value: data.bb_lower })).filter(d => d.value);
+  const stochKData = stock.historical_data.map(data => ({ time: data.date, value: data.stoch_k })).filter(d => d.value);
+  const stochDData = stock.historical_data.map(data => ({ time: data.date, value: data.stoch_d })).filter(d => d.value);
+  const adxData = stock.historical_data.map(data => ({ time: data.date, value: data.adx })).filter(d => d.value);
+  const cciData = stock.historical_data.map(data => ({ time: data.date, value: data.cci })).filter(d => d.value);
+  const ichimokuAData = stock.historical_data.map(data => ({ time: data.date, value: data.ichimoku_a })).filter(d => d.value);
+  const ichimokuBData = stock.historical_data.map(data => ({ time: data.date, value: data.ichimoku_b })).filter(d => d.value);
+  const ichimokuBaseLineData = stock.historical_data.map(data => ({ time: data.date, value: data.ichimoku_base_line })).filter(d => d.value);
+  const ichimokuConversionLineData = stock.historical_data.map(data => ({ time: data.date, value: data.ichimoku_conversion_line })).filter(d => d.value);
 
   return (
     <ThemeProvider theme={theme}>
@@ -244,14 +168,40 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
         </AnyGrid>
         <Box sx={{ mt: 3 }}>
           <Paper elevation={3} sx={{ p: 2, backgroundColor: 'background.paper', minHeight: 450 }}>
-            {stock.prediction && stock.predicted_price && (
-              <Typography variant="h6" gutterBottom sx={{ color: 'secondary.main', mb: 2 }}>
-                Entry Price: ₹{stock.price.toFixed(2)}
-              </Typography>
-            )}
-            <Box sx={{ height: 400 }}>
-              <Chart type="candlestick" data={chartData} options={chartOptions} />
+            <Box>
+              <FormControlLabel control={<Checkbox name="rsi" checked={visibleIndicators.rsi} onChange={handleIndicatorChange} />} label="RSI" />
+              <FormControlLabel control={<Checkbox name="macd" checked={visibleIndicators.macd} onChange={handleIndicatorChange} />} label="MACD" />
+              <FormControlLabel control={<Checkbox name="sma" checked={visibleIndicators.sma} onChange={handleIndicatorChange} />} label="SMA" />
+              <FormControlLabel control={<Checkbox name="ema" checked={visibleIndicators.ema} onChange={handleIndicatorChange} />} label="EMA" />
+              <FormControlLabel control={<Checkbox name="bb" checked={visibleIndicators.bb} onChange={handleIndicatorChange} />} label="Bollinger Bands" />
+              <FormControlLabel control={<Checkbox name="stoch" checked={visibleIndicators.stoch} onChange={handleIndicatorChange} />} label="Stochastic" />
+              <FormControlLabel control={<Checkbox name="adx" checked={visibleIndicators.adx} onChange={handleIndicatorChange} />} label="ADX" />
+              <FormControlLabel control={<Checkbox name="cci" checked={visibleIndicators.cci} onChange={handleIndicatorChange} />} label="CCI" />
+              <FormControlLabel control={<Checkbox name="ichimoku" checked={visibleIndicators.ichimoku} onChange={handleIndicatorChange} />} label="Ichimoku" />
             </Box>
+            <TradingViewChart
+              data={ohlcData}
+              rsiData={rsiData}
+              macdData={macdData}
+              macdSignalData={macdSignalData}
+              sma20Data={sma20Data}
+              sma50Data={sma50Data}
+              sma200Data={sma200Data}
+              ema12Data={ema12Data}
+              ema26Data={ema26Data}
+              bbUpperData={bbUpperData}
+              bbMiddleData={bbMiddleData}
+              bbLowerData={bbLowerData}
+              stochKData={stochKData}
+              stochDData={stochDData}
+              adxData={adxData}
+              cciData={cciData}
+              ichimokuAData={ichimokuAData}
+              ichimokuBData={ichimokuBData}
+              ichimokuBaseLineData={ichimokuBaseLineData}
+              ichimokuConversionLineData={ichimokuConversionLineData}
+              visibleIndicators={visibleIndicators}
+            />
           </Paper>
         </Box>
       </Box>

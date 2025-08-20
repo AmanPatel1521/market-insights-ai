@@ -91,6 +91,13 @@ def process_stock_data(df: pd.DataFrame, predict_price_enabled: bool = True) -> 
     df["SMA200"] = ta.trend.sma_indicator(close, window=200)
     df["ATR"] = ta.volatility.average_true_range(high, low, close, window=14)
     df["OBV"] = ta.volume.on_balance_volume(close, df["Volume"].astype(float))
+    df["ADX"] = ta.trend.adx(high, low, close, window=14)
+    df["CCI"] = ta.trend.cci(high, low, close, window=20)
+    ichimoku = ta.trend.IchimokuIndicator(high=high, low=low, window1=9, window2=26, window3=52)
+    df['ichimoku_a'] = ichimoku.ichimoku_a()
+    df['ichimoku_b'] = ichimoku.ichimoku_b()
+    df['ichimoku_base_line'] = ichimoku.ichimoku_base_line()
+    df['ichimoku_conversion_line'] = ichimoku.ichimoku_conversion_line()
 
     # Feature Engineering
     df['price_change_1d'] = df['Close'].pct_change(1)
