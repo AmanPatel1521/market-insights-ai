@@ -54,7 +54,7 @@ def save_processed_stock_to_db(symbol: str, name: str, df: pd.DataFrame, predict
         conn.close()
 
 
-def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = None, max_price: float = None):
+async def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = None, max_price: float = None):
     all_data = {}
     symbols_to_fetch_live = list(symbols_map.keys())
 
@@ -104,11 +104,19 @@ def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = No
     filtered_data = {}
     for symbol, data_tuple in all_data.items():
         df, prediction, predicted_price, predicted_date = data_tuple
-        if (min_price is None or predicted_price >= min_price) and \
-           (max_price is None or predicted_price <= max_price):
-            filtered_data[symbol] = data_tuple
+        if (min_price is None or df['Close'].iloc[-1] >= min_price) and \
+           (max_price is None or df['Close'].iloc[-1] <= max_price):
+            filtered_data[symbol] = Stock(
+                symbol=symbol,
+                name=symbols_map.get(symbol, symbol.split('.')[0]),
+                price=df['Close'].iloc[-1],
+                change=df['Close'].iloc[-1] - df['Close'].iloc[-2],
+                prediction=prediction,
+                predicted_price=predicted_price,
+                predicted_date=predicted_date,
+            )
         else:
-            print(f"INFO: Skipping {symbol} as its predicted price ({predicted_price}) is outside the filter range.")
+            print(f"INFO: Skipping {symbol} as its price ({df['Close'].iloc[-1]}) is outside the filter range.")
             
     return filtered_data
 

@@ -43,6 +43,26 @@ export default function HomePage() {
     };
 
     fetchStocks();
+
+    const ws = new WebSocket(`${process.env.NEXT_PUBLIC_WS_API_URL}/ws/stock-updates`);
+
+    ws.onmessage = (event) => {
+      const updatedStocks = JSON.parse(event.data);
+      setStocks((prevStocks) => {
+        const newStocks = [...prevStocks];
+        updatedStocks.forEach((updatedStock: Stock) => {
+          const index = newStocks.findIndex((stock) => stock.symbol === updatedStock.symbol);
+          if (index !== -1) {
+            newStocks[index] = updatedStock;
+          }
+        });
+        return newStocks;
+      });
+    };
+
+    return () => {
+      ws.close();
+    };
   }, [priceRange, searchQuery]);
 
   const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
