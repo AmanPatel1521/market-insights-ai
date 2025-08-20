@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Box, Typography, Paper, Chip, ListItemText, ListItemIcon, Container, ThemeProvider, Grid, FormControl, InputLabel, Select, MenuItem } from '@mui/material';
+import { SelectChangeEvent } from '@mui/material';
 import { TrendingUp, ShowChart, Timeline } from '@mui/icons-material';
 import { Chart } from 'react-chartjs-2';
 import {
@@ -95,7 +95,7 @@ export default function StockDetailClient({ stock, initialModelType }: StockDeta
     );
   }
 
-  const handleModelChange = (event: any) => {
+  const handleModelChange = (event: SelectChangeEvent) => {
     const newModel = event.target.value;
     setSelectedModel(newModel);
     router.push(`/stock/${stock.symbol}?model_type=${newModel}`);
