@@ -27,7 +27,7 @@ def update_all_stocks_job():
     print("INFO: Scheduled stock data update complete.")
 
 # CORS Middleware
-origins = ["*"]
+origins = ["http://localhost:3000", "https://market-insights-ai.vercel.app"]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
@@ -478,8 +478,7 @@ def health_check():
 
 @app.get("/api/top-10-stocks", response_model=List[Stock])
 def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[float] = None):
-    # Trigger an update for all stocks
-    get_multiple_daily_prices(STOCK_NAMES)
+    
 
     # Fetch data directly from the database
     db_stocks_data = get_processed_stocks_from_db()
