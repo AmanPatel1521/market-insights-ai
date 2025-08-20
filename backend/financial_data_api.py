@@ -78,6 +78,9 @@ def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = No
                     if hist.empty:
                         print(f"WARNING: yfinance returned no data for {symbol}. History is empty.")
                         continue
+                    if 'Close' not in hist.columns:
+                        print(f"WARNING: 'Close' column not found for symbol {symbol}. Available columns: {hist.columns.tolist()}")
+                        continue
                     if hist['Close'].isnull().all():
                         print(f"WARNING: yfinance returned no data for {symbol}. All 'Close' prices are null.")
                         continue
