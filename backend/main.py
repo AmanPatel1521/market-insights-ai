@@ -509,24 +509,23 @@ def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[flo
 
 @app.get("/api/search-stocks", response_model=List[Stock])
 def search_stocks(query: str):
+    all_stocks = get_processed_stocks_from_db()
     search_results = []
-    for symbol, name in STOCK_NAMES.items():
+    for stock_data in all_stocks:
+        symbol = stock_data["symbol"]
+        name = STOCK_NAMES.get(symbol, stock_data["name"])
         if query.lower() in name.lower() or query.lower() in symbol.lower():
-            # Fetch the latest data for the matched stock
-            stock_data_list = get_processed_stocks_from_db(symbol=symbol)
-            if stock_data_list:
-                stock_data = stock_data_list[0]
-                search_results.append(
-                    Stock(
-                        symbol=stock_data["symbol"],
-                        name=name,
-                        price=stock_data["price"],
-                        change=stock_data["change"],
-                        prediction=stock_data["prediction"],
-                        predicted_price=stock_data["predicted_price"],
-                        predicted_date=stock_data["predicted_date"],
-                    )
+            search_results.append(
+                Stock(
+                    symbol=symbol,
+                    name=name,
+                    price=stock_data["price"],
+                    change=stock_data["change"],
+                    prediction=stock_data["prediction"],
+                    predicted_price=stock_data["predicted_price"],
+                    predicted_date=stock_data["predicted_date"],
                 )
+            )
     return search_results
 
 
