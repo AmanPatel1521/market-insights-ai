@@ -39,9 +39,8 @@ def predict_price_lstm(df: pd.DataFrame) -> Optional[Tuple[float, str]]:
     x_train = np.reshape(x_train, (x_train.shape[0], x_train.shape[1], 1))
 
     model = Sequential()
-    model.add(LSTM(128, return_sequences=True, input_shape=(x_train.shape[1], 1)))
-    model.add(LSTM(64, return_sequences=False))
-    model.add(Dense(25))
+    model.add(LSTM(64, return_sequences=False, input_shape=(x_train.shape[1], 1)))
+    model.add(Dense(10))
     model.add(Dense(1))
 
     model.compile(optimizer='adam', loss='mean_squared_error')
