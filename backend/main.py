@@ -534,7 +534,7 @@ def search_stocks(query: str):
 
 @app.get("/api/stock/{symbol}", response_model=StockDetail)
 def get_stock_detail(symbol: str, model_type: str = 'random_forest'):
-    print(f"Fetching stock detail for symbol: {symbol}")
+    print(f"Fetching stock detail for symbol: {symbol} with model: {model_type}")
     yf_symbol = symbol.upper()
 
     # Trigger an update for the specific stock
