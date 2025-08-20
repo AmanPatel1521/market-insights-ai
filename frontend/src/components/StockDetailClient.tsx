@@ -1,6 +1,8 @@
 'use client';
 
-import { Box, Typography, Paper, Chip, ListItemText, ListItemIcon, Container, ThemeProvider, Grid } from '@mui/material';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Box, Typography, Paper, Chip, ListItemText, ListItemIcon, Container, ThemeProvider, Grid, FormControl, InputLabel, Select, MenuItem } from '@mui/material';
 import { TrendingUp, ShowChart, Timeline } from '@mui/icons-material';
 import { Chart } from 'react-chartjs-2';
 import {
@@ -76,9 +78,13 @@ export interface StockDetailData {
 
 interface StockDetailClientProps {
   stock: StockDetailData | null;
+  initialModelType: string;
 }
 
-export default function StockDetailClient({ stock }: StockDetailClientProps) {
+export default function StockDetailClient({ stock, initialModelType }: StockDetailClientProps) {
+  const [selectedModel, setSelectedModel] = useState(initialModelType);
+  const router = useRouter();
+
   if (!stock) {
     return (
       <ThemeProvider theme={theme}>
@@ -88,6 +94,12 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
       </ThemeProvider>
     );
   }
+
+  const handleModelChange = (event: any) => {
+    const newModel = event.target.value;
+    setSelectedModel(newModel);
+    router.push(`/stock/${stock.symbol}?model_type=${newModel}`);
+  };
 
   const sixMonthsAgo = DateTime.now().minus({ months: 6 });
   const filteredData = stock.historical_data.filter(data => DateTime.fromISO(data.date) >= sixMonthsAgo);
@@ -192,6 +204,19 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
         <Typography variant="h4" component="h1" gutterBottom sx={{ color: 'primary.main' }}>
           {stock.name} ({stock.symbol})
         </Typography>
+        <FormControl fullWidth sx={{ mb: 2 }}>
+          <InputLabel id="model-select-label">Prediction Model</InputLabel>
+          <Select
+            labelId="model-select-label"
+            id="model-select"
+            value={selectedModel}
+            label="Prediction Model"
+            onChange={handleModelChange}
+          >
+            <MenuItem value="random_forest">Random Forest</MenuItem>
+            <MenuItem value="lstm">LSTM</MenuItem>
+          </Select>
+        </FormControl>
         <AnyGrid container spacing={3}>
           <AnyGrid xs={12} md={6}>
             <Paper elevation={3} sx={{ p: 2, backgroundColor: 'background.paper' }}>
