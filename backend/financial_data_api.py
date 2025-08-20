@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from database import get_db_connection
 from psycopg2.extras import execute_values
 from data_processing import process_stock_data
+import traceback
 
 DB_COLUMNS = [
     'Date', 'Open', 'High', 'Low', 'Close', 'Volume', 'RSI', 'MACD', 'MACD_Signal',
@@ -67,14 +68,18 @@ def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = No
 
         if live_hist is not None:
             for symbol in symbols_to_fetch_live:
+                print(f"INFO: Processing symbol: {symbol}")
                 try:
                     if len(symbols_to_fetch_live) > 1:
                         hist = live_hist[symbol]
                     else:
                         hist = live_hist
                     
-                    if hist.empty or hist['Close'].isnull().all():
-                        print(f"WARNING: yfinance returned no data for {symbol} during batch fetch.")
+                    if hist.empty:
+                        print(f"WARNING: yfinance returned no data for {symbol}. History is empty.")
+                        continue
+                    if hist['Close'].isnull().all():
+                        print(f"WARNING: yfinance returned no data for {symbol}. All 'Close' prices are null.")
                         continue
 
                     name = symbols_map.get(symbol, symbol.split('.')[0])
@@ -87,9 +92,11 @@ def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = No
                     df, prediction, predicted_price, predicted_date = processed_data
                     save_processed_stock_to_db(symbol, name, df, prediction, predicted_price, predicted_date)
                     all_data[symbol] = (df, prediction, predicted_price, predicted_date)
+                    print(f"INFO: Successfully processed symbol: {symbol}")
 
                 except Exception as e:
                     print(f"ERROR: Error processing {symbol} from batch data: {e}")
+                    print(traceback.format_exc())
 
     filtered_data = {}
     for symbol, data_tuple in all_data.items():
@@ -101,4 +108,5 @@ def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = No
             print(f"INFO: Skipping {symbol} as its predicted price ({predicted_price}) is outside the filter range.")
             
     return filtered_data
+
 
