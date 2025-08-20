@@ -90,25 +90,120 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
     close: data.close,
   }));
 
-  const rsiData = stock.historical_data.map(data => ({ time: data.date, value: data.rsi })).filter(d => d.value);
-  const macdData = stock.historical_data.map(data => ({ time: data.date, value: data.macd })).filter(d => d.value);
-  const macdSignalData = stock.historical_data.map(data => ({ time: data.date, value: data.macd_signal })).filter(d => d.value);
-  const sma20Data = stock.historical_data.map(data => ({ time: data.date, value: data.sma20 })).filter(d => d.value);
-  const sma50Data = stock.historical_data.map(data => ({ time: data.date, value: data.sma50 })).filter(d => d.value);
-  const sma200Data = stock.historical_data.map(data => ({ time: data.date, value: data.sma200 })).filter(d => d.value);
-  const ema12Data = stock.historical_data.map(data => ({ time: data.date, value: data.ema12 })).filter(d => d.value);
-  const ema26Data = stock.historical_data.map(data => ({ time: data.date, value: data.ema26 })).filter(d => d.value);
-  const bbUpperData = stock.historical_data.map(data => ({ time: data.date, value: data.bb_upper })).filter(d => d.value);
-  const bbMiddleData = stock.historical_data.map(data => ({ time: data.date, value: data.bb_middle })).filter(d => d.value);
-  const bbLowerData = stock.historical_data.map(data => ({ time: data.date, value: data.bb_lower })).filter(d => d.value);
-  const stochKData = stock.historical_data.map(data => ({ time: data.date, value: data.stoch_k })).filter(d => d.value);
-  const stochDData = stock.historical_data.map(data => ({ time: data.date, value: data.stoch_d })).filter(d => d.value);
-  const adxData = stock.historical_data.map(data => ({ time: data.date, value: data.adx })).filter(d => d.value);
-  const cciData = stock.historical_data.map(data => ({ time: data.date, value: data.cci })).filter(d => d.value);
-  const ichimokuAData = stock.historical_data.map(data => ({ time: data.date, value: data.ichimoku_a })).filter(d => d.value);
-  const ichimokuBData = stock.historical_data.map(data => ({ time: data.date, value: data.ichimoku_b })).filter(d => d.value);
-  const ichimokuBaseLineData = stock.historical_data.map(data => ({ time: data.date, value: data.ichimoku_base_line })).filter(d => d.value);
-  const ichimokuConversionLineData = stock.historical_data.map(data => ({ time: data.date, value: data.ichimoku_conversion_line })).filter(d => d.value);
+  const rsiData = stock.historical_data.reduce((acc, data) => {
+    if (data.rsi) {
+      acc.push({ time: data.date, value: data.rsi });
+    }
+    return acc;
+  }, []);
+  const macdData = stock.historical_data.reduce((acc, data) => {
+    if (data.macd) {
+      acc.push({ time: data.date, value: data.macd });
+    }
+    return acc;
+  }, []);
+  const macdSignalData = stock.historical_data.reduce((acc, data) => {
+    if (data.macd_signal) {
+      acc.push({ time: data.date, value: data.macd_signal });
+    }
+    return acc;
+  }, []);
+  const sma20Data = stock.historical_data.reduce((acc, data) => {
+    if (data.sma20) {
+      acc.push({ time: data.date, value: data.sma20 });
+    }
+    return acc;
+  }, []);
+  const sma50Data = stock.historical_data.reduce((acc, data) => {
+    if (data.sma50) {
+      acc.push({ time: data.date, value: data.sma50 });
+    }
+    return acc;
+  }, []);
+  const sma200Data = stock.historical_data.reduce((acc, data) => {
+    if (data.sma200) {
+      acc.push({ time: data.date, value: data.sma200 });
+    }
+    return acc;
+  }, []);
+  const ema12Data = stock.historical_data.reduce((acc, data) => {
+    if (data.ema12) {
+      acc.push({ time: data.date, value: data.ema12 });
+    }
+    return acc;
+  }, []);
+  const ema26Data = stock.historical_data.reduce((acc, data) => {
+    if (data.ema26) {
+      acc.push({ time: data.date, value: data.ema26 });
+    }
+    return acc;
+  }, []);
+  const bbUpperData = stock.historical_data.reduce((acc, data) => {
+    if (data.bb_upper) {
+      acc.push({ time: data.date, value: data.bb_upper });
+    }
+    return acc;
+  }, []);
+  const bbMiddleData = stock.historical_data.reduce((acc, data) => {
+    if (data.bb_middle) {
+      acc.push({ time: data.date, value: data.bb_middle });
+    }
+    return acc;
+  }, []);
+  const bbLowerData = stock.historical_data.reduce((acc, data) => {
+    if (data.bb_lower) {
+      acc.push({ time: data.date, value: data.bb_lower });
+    }
+    return acc;
+  }, []);
+  const stochKData = stock.historical_data.reduce((acc, data) => {
+    if (data.stoch_k) {
+      acc.push({ time: data.date, value: data.stoch_k });
+    }
+    return acc;
+  }, []);
+  const stochDData = stock.historical_data.reduce((acc, data) => {
+    if (data.stoch_d) {
+      acc.push({ time: data.date, value: data.stoch_d });
+    }
+    return acc;
+  }, []);
+  const adxData = stock.historical_data.reduce((acc, data) => {
+    if (data.adx) {
+      acc.push({ time: data.date, value: data.adx });
+    }
+    return acc;
+  }, []);
+  const cciData = stock.historical_data.reduce((acc, data) => {
+    if (data.cci) {
+      acc.push({ time: data.date, value: data.cci });
+    }
+    return acc;
+  }, []);
+  const ichimokuAData = stock.historical_data.reduce((acc, data) => {
+    if (data.ichimoku_a) {
+      acc.push({ time: data.date, value: data.ichimoku_a });
+    }
+    return acc;
+  }, []);
+  const ichimokuBData = stock.historical_data.reduce((acc, data) => {
+    if (data.ichimoku_b) {
+      acc.push({ time: data.date, value: data.ichimoku_b });
+    }
+    return acc;
+  }, []);
+  const ichimokuBaseLineData = stock.historical_data.reduce((acc, data) => {
+    if (data.ichimoku_base_line) {
+      acc.push({ time: data.date, value: data.ichimoku_base_line });
+    }
+    return acc;
+  }, []);
+  const ichimokuConversionLineData = stock.historical_data.reduce((acc, data) => {
+    if (data.ichimoku_conversion_line) {
+      acc.push({ time: data.date, value: data.ichimoku_conversion_line });
+    }
+    return acc;
+  }, []);
 
   return (
     <ThemeProvider theme={theme}>
