@@ -94,8 +94,14 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
   useEffect(
     () => {
       const handleResize = () => {
-        chart.applyOptions({ width: chartContainerRef.current.clientWidth });
+        if (chartContainerRef.current) {
+          chart.applyOptions({ width: chartContainerRef.current.clientWidth });
+        }
       };
+
+      if (!chartContainerRef.current) {
+        return; // Return early if ref is not attached
+      }
 
       const chart = createChart(chartContainerRef.current, {
         layout: {
