@@ -171,13 +171,15 @@ def process_stock_data(df: pd.DataFrame, predict_price_enabled: bool = True) -> 
         # Adjust prediction based on predicted price
         if predicted_price is not None and latest_close is not None and latest_close != 0:
             price_change_percentage = ((predicted_price - latest_close) / latest_close) * 100
-            if prediction == "Strong Buy" and price_change_percentage < 0.5:
+            if price_change_percentage > 1:
+                prediction = "Strong Buy"
+            elif price_change_percentage > 0.2:
                 prediction = "Buy"
-            elif prediction == "Buy" and price_change_percentage < 0:
-                prediction = "Hold"
-            elif prediction == "Strong Sell" and price_change_percentage > -0.5:
+            elif price_change_percentage < -1:
+                prediction = "Strong Sell"
+            elif price_change_percentage < -0.2:
                 prediction = "Sell"
-            elif prediction == "Sell" and price_change_percentage > 0:
+            else:
                 prediction = "Hold"
     else:
         predicted_price, predicted_date = None, None
