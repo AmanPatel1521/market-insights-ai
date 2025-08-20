@@ -1,31 +1,60 @@
 'use client';
 
-import { createChart, ColorType } from 'lightweight-charts';
+import { createChart, ColorType, Time } from 'lightweight-charts';
 import { useEffect, useRef } from 'react';
 
+interface ChartData {
+  time: Time;
+  value: number;
+}
+
+interface CandlestickData {
+  time: Time;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
 interface TradingViewChartProps {
-  data: any[];
-  rsiData?: any[];
-  macdData?: any[];
-  macdSignalData?: any[];
-  sma20Data?: any[];
-  sma50Data?: any[];
-  sma200Data?: any[];
-  ema12Data?: any[];
-  ema26Data?: any[];
-  bbUpperData?: any[];
-  bbMiddleData?: any[];
-  bbLowerData?: any[];
-  stochKData?: any[];
-  stochDData?: any[];
-  adxData?: any[];
-  cciData?: any[];
-  ichimokuAData?: any[];
-  ichimokuBData?: any[];
-  ichimokuBaseLineData?: any[];
-  ichimokuConversionLineData?: any[];
-  visibleIndicators: any;
-  colors?: any;
+  data: CandlestickData[];
+  rsiData?: ChartData[];
+  macdData?: ChartData[];
+  macdSignalData?: ChartData[];
+  sma20Data?: ChartData[];
+  sma50Data?: ChartData[];
+  sma200Data?: ChartData[];
+  ema12Data?: ChartData[];
+  ema26Data?: ChartData[];
+  bbUpperData?: ChartData[];
+  bbMiddleData?: ChartData[];
+  bbLowerData?: ChartData[];
+  stochKData?: ChartData[];
+  stochDData?: ChartData[];
+  adxData?: ChartData[];
+  cciData?: ChartData[];
+  ichimokuAData?: ChartData[];
+  ichimokuBData?: ChartData[];
+  ichimokuBaseLineData?: ChartData[];
+  ichimokuConversionLineData?: ChartData[];
+  visibleIndicators: {
+    rsi: boolean;
+    macd: boolean;
+    sma: boolean;
+    ema: boolean;
+    bb: boolean;
+    stoch: boolean;
+    adx: boolean;
+    cci: boolean;
+    ichimoku: boolean;
+  };
+  colors?: {
+    backgroundColor?: string;
+    lineColor?: string;
+    textColor?: string;
+    areaTopColor?: string;
+    areaBottomColor?: string;
+  };
 }
 
 export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
@@ -60,7 +89,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
     } = {},
   } = props;
 
-  const chartContainerRef = useRef();
+  const chartContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(
     () => {
