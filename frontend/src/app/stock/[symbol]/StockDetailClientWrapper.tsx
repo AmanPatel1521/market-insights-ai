@@ -10,13 +10,12 @@ import type { StockDetailData } from '@/components/StockDetailClient';
 
 interface StockDetailClientWrapperProps {
   stock: StockDetailData | null; // Use a more specific type if available, or StockDetailData
-  initialModelType: string;
 }
 
-export default function StockDetailClientWrapper({ stock, initialModelType }: StockDetailClientWrapperProps) {
+export default function StockDetailClientWrapper({ stock }: StockDetailClientWrapperProps) {
   return (
     <Suspense fallback={<div>Loading client component...</div>}>
-      <DynamicStockDetailClient stock={stock} initialModelType={initialModelType} />
+      <DynamicStockDetailClient stock={stock} />
     </Suspense>
   );
 }

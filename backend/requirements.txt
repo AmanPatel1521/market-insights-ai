@@ -13,4 +13,3 @@ pytesseract
 Pillow
 google-generativeai
 holidays
-tensorflow

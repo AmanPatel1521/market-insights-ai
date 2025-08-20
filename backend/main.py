@@ -533,12 +533,12 @@ def search_stocks(query: str):
 
 
 @app.get("/api/stock/{symbol}", response_model=StockDetail)
-def get_stock_detail(symbol: str, model_type: str = 'random_forest'):
-    print(f"Fetching stock detail for symbol: {symbol} with model: {model_type}")
+def get_stock_detail(symbol: str):
+    print(f"Fetching stock detail for symbol: {symbol}")
     yf_symbol = symbol.upper()
 
     # Trigger an update for the specific stock
-    get_multiple_daily_prices({yf_symbol: STOCK_NAMES.get(yf_symbol, yf_symbol)}, model_type=model_type)
+    get_multiple_daily_prices({yf_symbol: STOCK_NAMES.get(yf_symbol, yf_symbol)})
     
     # Get latest stock data and prediction
     stock_data_list = get_processed_stocks_from_db(symbol=yf_symbol)

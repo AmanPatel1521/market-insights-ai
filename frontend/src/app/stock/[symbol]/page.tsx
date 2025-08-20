@@ -1,9 +1,9 @@
 import { Suspense } from 'react';
 import StockDetailClientWrapper from './StockDetailClientWrapper';
 
-async function getStockDetail(symbol: string, model_type: string = 'random_forest') {
+async function getStockDetail(symbol: string) {
   try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/stock/${symbol}?model_type=${model_type}`, { cache: 'no-store' });
+    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/stock/${symbol}`, { cache: 'no-store' });
     if (!res.ok) {
       throw new Error(`HTTP error! status: ${res.status}`);
     }
@@ -15,14 +15,14 @@ async function getStockDetail(symbol: string, model_type: string = 'random_fores
 }
 
 export default async function StockDetailPage(props: {
-  params: Promise<{ symbol: string, model_type?: string }>
+  params: Promise<{ symbol: string }>
 }) {
-  const { symbol, model_type } = await props.params;
-  const stock = await getStockDetail(symbol, model_type);
+  const { symbol } = await props.params;
+  const stock = await getStockDetail(symbol);
 
   return (
     <Suspense fallback={<div>Loading...</div>}>
-      <StockDetailClientWrapper stock={stock} initialModelType={model_type || 'random_forest'} />
+      <StockDetailClientWrapper stock={stock} />
     </Suspense>
   );
 }
