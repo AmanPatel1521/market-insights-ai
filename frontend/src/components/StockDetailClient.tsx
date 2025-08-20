@@ -5,6 +5,7 @@ import { Box, Typography, Paper, Chip, ListItemText, ListItemIcon, Container, Th
 import { TrendingUp, ShowChart, Timeline } from '@mui/icons-material';
 import { TradingViewChart } from './TradingViewChart';
 import theme from './theme';
+import { ChartData } from '../types/chart';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const AnyGrid = Grid as any;
