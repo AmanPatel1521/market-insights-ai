@@ -90,115 +90,115 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
     close: data.close,
   }));
 
-  const rsiData = stock.historical_data.reduce((acc, data) => {
+  const rsiData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.rsi) {
       acc.push({ time: data.date, value: data.rsi });
     }
     return acc;
   }, []);
-  const macdData = stock.historical_data.reduce((acc, data) => {
+  const macdData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.macd) {
       acc.push({ time: data.date, value: data.macd });
     }
     return acc;
   }, []);
-  const macdSignalData = stock.historical_data.reduce((acc, data) => {
+  const macdSignalData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.macd_signal) {
       acc.push({ time: data.date, value: data.macd_signal });
     }
     return acc;
   }, []);
-  const sma20Data = stock.historical_data.reduce((acc, data) => {
+  const sma20Data = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.sma20) {
       acc.push({ time: data.date, value: data.sma20 });
     }
     return acc;
   }, []);
-  const sma50Data = stock.historical_data.reduce((acc, data) => {
+  const sma50Data = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.sma50) {
       acc.push({ time: data.date, value: data.sma50 });
     }
     return acc;
   }, []);
-  const sma200Data = stock.historical_data.reduce((acc, data) => {
+  const sma200Data = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.sma200) {
       acc.push({ time: data.date, value: data.sma200 });
     }
     return acc;
   }, []);
-  const ema12Data = stock.historical_data.reduce((acc, data) => {
+  const ema12Data = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.ema12) {
       acc.push({ time: data.date, value: data.ema12 });
     }
     return acc;
   }, []);
-  const ema26Data = stock.historical_data.reduce((acc, data) => {
+  const ema26Data = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.ema26) {
       acc.push({ time: data.date, value: data.ema26 });
     }
     return acc;
   }, []);
-  const bbUpperData = stock.historical_data.reduce((acc, data) => {
+  const bbUpperData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.bb_upper) {
       acc.push({ time: data.date, value: data.bb_upper });
     }
     return acc;
   }, []);
-  const bbMiddleData = stock.historical_data.reduce((acc, data) => {
+  const bbMiddleData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.bb_middle) {
       acc.push({ time: data.date, value: data.bb_middle });
     }
     return acc;
   }, []);
-  const bbLowerData = stock.historical_data.reduce((acc, data) => {
+  const bbLowerData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.bb_lower) {
       acc.push({ time: data.date, value: data.bb_lower });
     }
     return acc;
   }, []);
-  const stochKData = stock.historical_data.reduce((acc, data) => {
+  const stochKData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.stoch_k) {
       acc.push({ time: data.date, value: data.stoch_k });
     }
     return acc;
   }, []);
-  const stochDData = stock.historical_data.reduce((acc, data) => {
+  const stochDData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.stoch_d) {
       acc.push({ time: data.date, value: data.stoch_d });
     }
     return acc;
   }, []);
-  const adxData = stock.historical_data.reduce((acc, data) => {
+  const adxData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.adx) {
       acc.push({ time: data.date, value: data.adx });
     }
     return acc;
   }, []);
-  const cciData = stock.historical_data.reduce((acc, data) => {
+  const cciData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.cci) {
       acc.push({ time: data.date, value: data.cci });
     }
     return acc;
   }, []);
-  const ichimokuAData = stock.historical_data.reduce((acc, data) => {
+  const ichimokuAData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.ichimoku_a) {
       acc.push({ time: data.date, value: data.ichimoku_a });
     }
     return acc;
   }, []);
-  const ichimokuBData = stock.historical_data.reduce((acc, data) => {
+  const ichimokuBData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.ichimoku_b) {
       acc.push({ time: data.date, value: data.ichimoku_b });
     }
     return acc;
   }, []);
-  const ichimokuBaseLineData = stock.historical_data.reduce((acc, data) => {
+  const ichimokuBaseLineData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.ichimoku_base_line) {
       acc.push({ time: data.date, value: data.ichimoku_base_line });
     }
     return acc;
   }, []);
-  const ichimokuConversionLineData = stock.historical_data.reduce((acc, data) => {
+  const ichimokuConversionLineData = stock.historical_data.reduce<ChartData[]>((acc, data) => {
     if (data.ichimoku_conversion_line) {
       acc.push({ time: data.date, value: data.ichimoku_conversion_line });
     }
