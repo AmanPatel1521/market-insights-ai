@@ -280,12 +280,7 @@ def on_shutdown():
     scheduler.shutdown()
     print("INFO: APScheduler shut down.")
 
-# Stock names dictionary remains the same
-STOCK_NAMES: Dict[str, str] = {
 
-
-# Stock names dictionary remains the same
-STOCK_NAMES: Dict[str, str] = {
     "MOTHERSON.NS": "Samvardhana Motherson International Ltd",
     "IDFCFIRSTB.NS": "IDFC First Bank Ltd",
     "SJVN.NS": "SJVN Ltd",
