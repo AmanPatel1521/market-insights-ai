@@ -658,7 +658,7 @@ def on_shutdown():
     "ADANIPORTS.BO": "Adani Ports and Special Economic Zone Ltd (BOM)",
     "ADANIGREEN.BO": "Adani Green Energy Ltd (BOM)",
     "ADANITRANS.BO": "Adani Transmission Ltd (BOM)",
-    "ADANIGAS.BO": "Adani Total Gas Ltd (BOM)",
+    "ADANIGAS.BO": "Adani Total Gas Ltd (BOM)"
 }
 
 @app.get("/api/health")
