@@ -91,7 +91,7 @@ scheduler = BackgroundScheduler()
 
 async def simulate_stock_price_change(stock: Stock) -> Stock:
     # Simulate a small random price change
-    change_percent = (random.random() * 0.02 - 0.01)  # -1% to +1% change
+    change_percent = (random.random() * 0.20 - 0.10)  # -10% to +10% change
     new_price = stock.price * (1 + change_percent)
     change = (new_price - stock.price) / stock.price * 100
     
