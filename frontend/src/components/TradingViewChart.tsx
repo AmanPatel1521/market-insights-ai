@@ -91,142 +91,139 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
 
   const chartContainerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(
-    () => {
-      const handleResize = () => {
-        if (chartContainerRef.current) {
-          chart.applyOptions({ width: chartContainerRef.current.clientWidth });
-        }
-      };
+  useEffect(() => {
+    const handleResize = () => {
+      if (chartContainerRef.current) {
+        chart.applyOptions({ width: chartContainerRef.current.clientWidth });
+      }
+    };
 
-      if (!chartContainerRef.current) {
-        return; // Return early if ref is not attached
-      }
+    if (!chartContainerRef.current) {
+      return; // Return early if ref is not attached
+    }
 
-      const chart = createChart(chartContainerRef.current, {
-        layout: {
-          background: { type: ColorType.Solid, color: backgroundColor },
-          textColor,
-        },
-        width: chartContainerRef.current.clientWidth,
-        height: 400,
-      });
-      chart.timeScale().fitContent();
+    const chart = createChart(chartContainerRef.current, {
+      layout: {
+        background: { type: ColorType.Solid, color: backgroundColor },
+        textColor,
+      },
+      width: chartContainerRef.current.clientWidth,
+      height: 400,
+    });
+    chart.timeScale().fitContent();
 
-      const candlestickSeries = chart.addCandlestickSeries({
-        upColor: '#26a69a',
-        downColor: '#ef5350',
-        borderDownColor: '#ef5350',
-        borderUpColor: '#26a69a',
-        wickDownColor: '#ef5350',
-        wickUpColor: '#26a69a',
-      });
-      candlestickSeries.setData(data);
+    const candlestickSeries = chart.addCandlestickSeries({
+      upColor: '#26a69a',
+      downColor: '#ef5350',
+      borderDownColor: '#ef5350',
+      borderUpColor: '#26a69a',
+      wickDownColor: '#ef5350',
+      wickUpColor: '#26a69a',
+    });
+    candlestickSeries.setData(data);
 
-      if (visibleIndicators.rsi) {
-        const rsiSeries = chart.addLineSeries({ color: '#FFC107', lineWidth: 2 });
-        if (rsiData) {
-          rsiSeries.setData(rsiData);
-        }
+    if (visibleIndicators.rsi) {
+      const rsiSeries = chart.addLineSeries({ color: '#FFC107', lineWidth: 2 });
+      if (rsiData) {
+        rsiSeries.setData(rsiData);
       }
-      if (visibleIndicators.macd) {
-        const macdSeries = chart.addLineSeries({ color: '#2196F3', lineWidth: 2 });
-        if (macdData) {
-          macdSeries.setData(macdData);
-        }
-        const macdSignalSeries = chart.addLineSeries({ color: '#F44336', lineWidth: 2 });
-        if (macdSignalData) {
-          macdSignalSeries.setData(macdSignalData);
-        }
+    }
+    if (visibleIndicators.macd) {
+      const macdSeries = chart.addLineSeries({ color: '#2196F3', lineWidth: 2 });
+      if (macdData) {
+        macdSeries.setData(macdData);
       }
-      if (visibleIndicators.sma) {
-        const sma20Series = chart.addLineSeries({ color: '#E91E63', lineWidth: 2 });
-        if (sma20Data) {
-          sma20Series.setData(sma20Data);
-        }
-        const sma50Series = chart.addLineSeries({ color: '#9C27B0', lineWidth: 2 });
-        if (sma50Data) {
-          sma50Series.setData(sma50Data);
-        }
-        const sma200Series = chart.addLineSeries({ color: '#673AB7', lineWidth: 2 });
-        if (sma200Data) {
-          sma200Series.setData(sma200Data);
-        }
+      const macdSignalSeries = chart.addLineSeries({ color: '#F44336', lineWidth: 2 });
+      if (macdSignalData) {
+        macdSignalSeries.setData(macdSignalData);
       }
-      if (visibleIndicators.ema) {
-        const ema12Series = chart.addLineSeries({ color: '#4CAF50', lineWidth: 2 });
-        if (ema12Data) {
-          ema12Series.setData(ema12Data);
-        }
-        const ema26Series = chart.addLineSeries({ color: '#FF9800', lineWidth: 2 });
-        if (ema26Data) {
-          ema26Series.setData(ema26Data);
-        }
+    }
+    if (visibleIndicators.sma) {
+      const sma20Series = chart.addLineSeries({ color: '#E91E63', lineWidth: 2 });
+      if (sma20Data) {
+        sma20Series.setData(sma20Data);
       }
-      if (visibleIndicators.bb) {
-        const bbUpperSeries = chart.addLineSeries({ color: '#00BCD4', lineWidth: 2 });
-        if (bbUpperData) {
-          bbUpperSeries.setData(bbUpperData);
-        }
-        const bbMiddleSeries = chart.addLineSeries({ color: '#009688', lineWidth: 2 });
-        if (bbMiddleData) {
-          bbMiddleSeries.setData(bbMiddleData);
-        }
-        const bbLowerSeries = chart.addLineSeries({ color: '#00BCD4', lineWidth: 2 });
-        if (bbLowerData) {
-          bbLowerSeries.setData(bbLowerData);
-        }
+      const sma50Series = chart.addLineSeries({ color: '#9C27B0', lineWidth: 2 });
+      if (sma50Data) {
+        sma50Series.setData(sma50Data);
       }
-      if (visibleIndicators.stoch) {
-        const stochKSeries = chart.addLineSeries({ color: '#CDDC39', lineWidth: 2 });
-        if (stochKData) {
-          stochKSeries.setData(stochKData);
-        }
-        const stochDSeries = chart.addLineSeries({ color: '#FFEB3B', lineWidth: 2 });
-        if (stochDData) {
-          stochDSeries.setData(stochDData);
-        }
+      const sma200Series = chart.addLineSeries({ color: '#673AB7', lineWidth: 2 });
+      if (sma200Data) {
+        sma200Series.setData(sma200Data);
       }
-      if (visibleIndicators.adx) {
-        const adxSeries = chart.addLineSeries({ color: '#795548', lineWidth: 2 });
-        if (adxData) {
-          adxSeries.setData(adxData);
-        }
+    }
+    if (visibleIndicators.ema) {
+      const ema12Series = chart.addLineSeries({ color: '#4CAF50', lineWidth: 2 });
+      if (ema12Data) {
+        ema12Series.setData(ema12Data);
       }
-      if (visibleIndicators.cci) {
-        const cciSeries = chart.addLineSeries({ color: '#9E9E9E', lineWidth: 2 });
-        if (cciData) {
-          cciSeries.setData(cciData);
-        }
+      const ema26Series = chart.addLineSeries({ color: '#FF9800', lineWidth: 2 });
+      if (ema26Data) {
+        ema26Series.setData(ema26Data);
       }
-      if (visibleIndicators.ichimoku) {
-        const ichimokuASeries = chart.addLineSeries({ color: '#607D8B', lineWidth: 2 });
-        if (ichimokuAData) {
-          ichimokuASeries.setData(ichimokuAData);
-        }
-        const ichimokuBSeries = chart.addLineSeries({ color: '#000000', lineWidth: 2 });
-        if (ichimokuBData) {
-          ichimokuBSeries.setData(ichimokuBData);
-        }
-        const ichimokuBaseLineSeries = chart.addLineSeries({ color: '#F44336', lineWidth: 2 });
-        if (ichimokuBaseLineData) {
-          ichimokuBaseLineSeries.setData(ichimokuBaseLineData);
-        }
-        const ichimokuConversionLineSeries = chart.addLineSeries({ color: '#2196F3', lineWidth: 2 });
-        if (ichimokuConversionLineData) {
-          ichimokuConversionLineSeries.setData(ichimokuConversionLineData);
-        }
+    }
+    if (visibleIndicators.bb) {
+      const bbUpperSeries = chart.addLineSeries({ color: '#00BCD4', lineWidth: 2 });
+      if (bbUpperData) {
+        bbUpperSeries.setData(bbUpperData);
+      }
+      const bbMiddleSeries = chart.addLineSeries({ color: '#009688', lineWidth: 2 });
+      if (bbMiddleData) {
+        bbMiddleSeries.setData(bbMiddleData);
+      }
+      const bbLowerSeries = chart.addLineSeries({ color: '#00BCD4', lineWidth: 2 });
+      if (bbLowerData) {
+        bbLowerSeries.setData(bbLowerData);
+      }
+    }
+    if (visibleIndicators.stoch) {
+      const stochKSeries = chart.addLineSeries({ color: '#CDDC39', lineWidth: 2 });
+      if (stochKData) {
+        stochKSeries.setData(stochKData);
+      }
+      const stochDSeries = chart.addLineSeries({ color: '#FFEB3B', lineWidth: 2 });
+      if (stochDData) {
+        stochDSeries.setData(stochDData);
+      }
+    }
+    if (visibleIndicators.adx) {
+      const adxSeries = chart.addLineSeries({ color: '#795548', lineWidth: 2 });
+      if (adxData) {
+        adxSeries.setData(adxData);
+      }
+    }
+    if (visibleIndicators.cci) {
+      const cciSeries = chart.addLineSeries({ color: '#9E9E9E', lineWidth: 2 });
+      if (cciData) {
+        cciSeries.setData(cciData);
+      }
+    }
+    if (visibleIndicators.ichimoku) {
+      const ichimokuASeries = chart.addLineSeries({ color: '#607D8B', lineWidth: 2 });
+      if (ichimokuAData) {
+        ichimokuASeries.setData(ichimokuAData);
+      }
+      const ichimokuBSeries = chart.addLineSeries({ color: '#000000', lineWidth: 2 });
+      if (ichimokuBData) {
+        ichimokuBSeries.setData(ichimokuBData);
+      }
+      const ichimokuBaseLineSeries = chart.addLineSeries({ color: '#F44336', lineWidth: 2 });
+      if (ichimokuBaseLineData) {
+        ichimokuBaseLineSeries.setData(ichimokuBaseLineData);
+      }
+      const ichimokuConversionLineSeries = chart.addLineSeries({ color: '#2196F3', lineWidth: 2 });
+      if (ichimokuConversionLineData) {
+        ichimokuConversionLineSeries.setData(ichimokuConversionLineData);
+      }
+    }
 
-      window.addEventListener('resize', handleResize);
+    window.addEventListener('resize', handleResize);
 
-      return () => {
-        window.removeEventListener('resize', handleResize);
-
-        chart.remove();
-      };
-    },
-    [props.data, props.visibleIndicators, props.colors]
-  );
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      chart.remove();
+    };
+  }, [data, visibleIndicators, props.colors]);
 
   return (
     <div ref={chartContainerRef} />
