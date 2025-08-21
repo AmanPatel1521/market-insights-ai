@@ -660,6 +660,7 @@ STOCK_NAMES: Dict[str, str] = {
     "ADANIGREEN.BO": "Adani Green Energy Ltd (BOM)",
     "ADANITRANS.BO": "Adani Transmission Ltd (BOM)",
     "ADANIGAS.BO": "Adani Total Gas Ltd (BOM)"
+}
 
 def health_check():
     return {"status": "ok"}
