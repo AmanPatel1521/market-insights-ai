@@ -28,6 +28,8 @@ interface Stock {
   price: number;
   change: number;
   prediction: string;
+  predicted_price?: number;
+  predicted_date?: string;
 }
 
 interface StockTableProps {
@@ -39,13 +41,50 @@ interface StockTableProps {
 
 export default function StockTable({ initialStocks, loading, priceRange, onPriceRangeChange }: StockTableProps) {
   const router = useRouter();
-  const [stocks, setStocks] = useState(initialStocks);
+  const [stocks, setStocks] = useState<Stock[]>(initialStocks);
   const [filter, setFilter] = useState('All');
   const [sort, setSort] = useState('prediction');
 
   useEffect(() => {
     setStocks(initialStocks);
   }, [initialStocks]);
+
+  useEffect(() => {
+    const ws = new WebSocket(process.env.NEXT_PUBLIC_WEBSOCKET_URL || "ws://localhost:8000/ws/stock-updates"); // Connect to your backend WebSocket
+
+    ws.onopen = () => {
+      console.log("WebSocket connected");
+    };
+
+    ws.onmessage = (event) => {
+      const updatedStocks: Stock[] = JSON.parse(event.data);
+      setStocks((prevStocks) => {
+        const newStocks = [...prevStocks];
+        updatedStocks.forEach((updatedStock) => {
+          const index = newStocks.findIndex((s) => s.symbol === updatedStock.symbol);
+          if (index !== -1) {
+            newStocks[index] = updatedStock;
+          } else {
+            // If a new stock appears that wasn't in initialStocks, add it
+            newStocks.push(updatedStock);
+          }
+        });
+        return newStocks;
+      });
+    };
+
+    ws.onclose = () => {
+      console.log("WebSocket disconnected");
+    };
+
+    ws.onerror = (error) => {
+      console.error("WebSocket error:", error);
+    };
+
+    return () => {
+      ws.close();
+    };
+  }, []); // Empty dependency array means this runs once on mount and cleans up on unmount
 
   const handleFilterChange = (event: SelectChangeEvent) => {
     setFilter(event.target.value);

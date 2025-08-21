@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Box, Typography, Paper, Chip, ListItemText, ListItemIcon, Container, ThemeProvider, Grid, Checkbox, FormControlLabel } from '@mui/material';
 import { TrendingUp, ShowChart, Timeline } from '@mui/icons-material';
 import { TradingViewChart } from './TradingViewChart';
@@ -53,7 +53,8 @@ interface StockDetailClientProps {
   stock: StockDetailData | null;
 }
 
-export default function StockDetailClient({ stock }: StockDetailClientProps) {
+export default function StockDetailClient({ stock: initialStock }: StockDetailClientProps) {
+  const [stock, setStock] = useState<StockDetailData | null>(initialStock);
   const [visibleIndicators, setVisibleIndicators] = useState({
     rsi: false,
     macd: false,
@@ -65,6 +66,39 @@ export default function StockDetailClient({ stock }: StockDetailClientProps) {
     cci: false,
     ichimoku: false,
   });
+
+  useEffect(() => {
+    setStock(initialStock);
+  }, [initialStock]);
+
+  useEffect(() => {
+    const ws = new WebSocket(process.env.NEXT_PUBLIC_WEBSOCKET_URL || "ws://localhost:8000/ws/stock-updates"); // Connect to your backend WebSocket
+
+    ws.onopen = () => {
+      console.log("WebSocket connected from StockDetailClient");
+    };
+
+    ws.onmessage = (event) => {
+      const updatedStocks: StockDetailData[] = JSON.parse(event.data);
+      updatedStocks.forEach((updatedStock) => {
+        if (stock && updatedStock.symbol === stock.symbol) {
+          setStock(updatedStock);
+        }
+      });
+    };
+
+    ws.onclose = () => {
+      console.log("WebSocket disconnected from StockDetailClient");
+    };
+
+    ws.onerror = (error) => {
+      console.error("WebSocket error from StockDetailClient:", error);
+    };
+
+    return () => {
+      ws.close();
+    };
+  }, []); // Empty dependency array means this runs once on mount and cleans up on unmount
 
   if (!stock) {
     return (

@@ -8,6 +8,8 @@ import google.generativeai as genai
 import json
 import os
 import numpy as np
+import random
+import asyncio
 from database import create_tables, get_processed_stocks_from_db, get_stock_historical_data_from_db
 from apscheduler.schedulers.background import BackgroundScheduler
 from financial_data_api import get_multiple_daily_prices
@@ -39,11 +41,61 @@ manager = ConnectionManager()
 
 scheduler = BackgroundScheduler()
 
+import random
+import asyncio
+
+async def simulate_stock_price_change(stock: Stock) -> Stock:
+    # Simulate a small random price change
+    change_percent = (random.random() * 0.02 - 0.01)  # -1% to +1% change
+    new_price = stock.price * (1 + change_percent)
+    change = new_price - stock.price
+    
+    return Stock(
+        symbol=stock.symbol,
+        name=stock.name,
+        price=round(new_price, 2),
+        change=round(change, 2),
+        prediction=stock.prediction,
+        predicted_price=stock.predicted_price,
+        predicted_date=stock.predicted_date,
+    )
+
 async def update_all_stocks_job():
     print("INFO: Running scheduled stock data update...")
-    updated_stocks = await get_multiple_daily_prices(STOCK_NAMES)
-    print("INFO: Scheduled stock data update complete.")
-    await manager.broadcast(json.dumps([stock.dict() for stock in updated_stocks.values()]))
+    # Fetch all stocks initially
+    all_stocks_data = get_processed_stocks_from_db()
+    all_stocks_map = {stock["symbol"]: Stock(**stock) for stock in all_stocks_data}
+
+    # Select a few symbols for real-time simulation
+    simulated_symbols = ["MOTHERSON.NS", "IDFCFIRSTB.NS", "SJVN.NS"] 
+    
+    updated_stocks_for_broadcast = []
+
+    for symbol in simulated_symbols:
+        if symbol in all_stocks_map:
+            original_stock = all_stocks_map[symbol]
+            simulated_stock = await simulate_stock_price_change(original_stock)
+            updated_stocks_for_broadcast.append(simulated_stock)
+        else:
+            print(f"WARNING: Stock {symbol} not found in database for simulation.")
+
+    if updated_stocks_for_broadcast:
+        await manager.broadcast(json.dumps([stock.dict() for stock in updated_stocks_for_broadcast]))
+        print(f"INFO: Broadcasted updates for {len(updated_stocks_for_broadcast)} simulated stocks.")
+    else:
+        print("INFO: No simulated stock updates to broadcast.")
+
+    # Also, periodically fetch and update all stocks (less frequently)
+    # This ensures that even non-simulated stocks get updated and new stocks are added
+    # You might want to adjust this logic based on your needs (e.g., separate jobs)
+    # For now, keeping the existing periodic fetch for all stocks
+    updated_stocks_from_api = await get_multiple_daily_prices(STOCK_NAMES)
+    if updated_stocks_from_api:
+        await manager.broadcast(json.dumps([stock.dict() for stock in updated_stocks_from_api.values()]))
+        print(f"INFO: Broadcasted updates for {len(updated_stocks_from_api)} stocks from API.")
+    else:
+        print("INFO: No API stock updates to broadcast.")
+
 
 # CORS Middleware
 origins = ["http://localhost:3000", "https://market-insights-ai.vercel.app"]
@@ -68,7 +120,7 @@ async def websocket_endpoint(websocket: WebSocket):
 def on_startup():
     # This will create the tables with the new indicator columns
     create_tables()
-    scheduler.add_job(update_all_stocks_job, 'interval', minutes=10) # Schedule to run every 10 minutes
+    scheduler.add_job(update_all_stocks_job, 'interval', seconds=5) # Schedule to run every 5 seconds
     scheduler.start()
     print("INFO: APScheduler started. Stock data updates scheduled.")
 
