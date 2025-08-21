@@ -659,9 +659,7 @@ def on_shutdown():
     "ADANIGREEN.BO": "Adani Green Energy Ltd (BOM)",
     "ADANITRANS.BO": "Adani Transmission Ltd (BOM)",
     "ADANIGAS.BO": "Adani Total Gas Ltd (BOM)"
-}
 
-@app.get("/api/health")
 def health_check():
     return {"status": "ok"}
 
