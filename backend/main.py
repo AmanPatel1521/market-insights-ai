@@ -26,6 +26,14 @@ class Stock(BaseModel):
     predicted_price: Optional[float] = None
     predicted_date: Optional[str] = None
 
+    def model_dump(self, **kwargs):
+        data = super().model_dump(**kwargs)
+        data['change'] = f"{self.change:.2f}%"
+        # Ensure optional fields are present, even if None, for consistent JSON structure
+        data['predicted_price'] = self.predicted_price
+        data['predicted_date'] = self.predicted_date
+        return data
+
 class HistoricalDataPoint(BaseModel):
     date: str
     open: float
@@ -117,7 +125,7 @@ async def update_all_stocks_job():
             print(f"WARNING: Stock {symbol} not found in database for simulation.")
 
     if updated_stocks_for_broadcast:
-        await manager.broadcast(json.dumps([stock.dict() for stock in updated_stocks_for_broadcast]))
+        await manager.broadcast(json.dumps([stock.model_dump() for stock in updated_stocks_for_broadcast]))
         print(f"INFO: Broadcasted updates for {len(updated_stocks_for_broadcast)} simulated stocks.")
     else:
         print("INFO: No simulated stock updates to broadcast.")
@@ -128,7 +136,7 @@ async def update_all_stocks_job():
     # For now, keeping the existing periodic fetch for all stocks
     updated_stocks_from_api = await get_multiple_daily_prices(STOCK_NAMES)
     if updated_stocks_from_api:
-        await manager.broadcast(json.dumps([stock.dict() for stock in updated_stocks_from_api.values()]))
+        await manager.broadcast(json.dumps([stock.model_dump() for stock in updated_stocks_from_api.values()]))
         print(f"INFO: Broadcasted updates for {len(updated_stocks_from_api)} stocks from API.")
     else:
         print("INFO: No API stock updates to broadcast.")
