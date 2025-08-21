@@ -225,7 +225,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
         chart.remove();
       };
     },
-        [props.data, props.visibleIndicators, props.colors]
+    [props.data, props.visibleIndicators, props.colors]
   );
 
   return (
