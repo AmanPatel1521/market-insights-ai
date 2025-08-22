@@ -111,29 +111,6 @@ async def simulate_stock_price_change(stock: Stock) -> Stock:
 
 async def update_all_stocks_job():
     print("INFO: Running scheduled stock data update...")
-    # Fetch all stocks initially
-    all_stocks_data = get_processed_stocks_from_db()
-    all_stocks_map = {stock["symbol"]: Stock(**stock) for stock in all_stocks_data}
-
-    # Select a few symbols for real-time simulation
-    simulated_symbols = ["MOTHERSON.NS", "IDFCFIRSTB.NS", "SJVN.NS"] 
-    
-    updated_stocks_for_broadcast = []
-
-    for symbol in simulated_symbols:
-        if symbol in all_stocks_map:
-            original_stock = all_stocks_map[symbol]
-            simulated_stock = await simulate_stock_price_change(original_stock)
-            updated_stocks_for_broadcast.append(simulated_stock)
-        else:
-            print(f"WARNING: Stock {symbol} not found in database for simulation.")
-
-    if updated_stocks_for_broadcast:
-        await manager.broadcast(json.dumps([stock.model_dump() for stock in updated_stocks_for_broadcast]))
-        print(f"INFO: Broadcasted updates for {len(updated_stocks_for_broadcast)} simulated stocks.")
-    else:
-        print("INFO: No simulated stock updates to broadcast.")
-
     # Also, periodically fetch and update all stocks (less frequently)
     # This ensures that even non-simulated stocks get updated and new stocks are added
     # You might want to adjust this logic based on your needs (e.g., separate jobs)
