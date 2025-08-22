@@ -13,7 +13,62 @@ DB_COLUMNS = [
 ]
 
 def get_processed_stock_from_db(symbol: str):
-    return None, None, None, None
+    conn = get_db_connection()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            SELECT s.name, s.prediction, s.predicted_price, s.predicted_date, sp.*
+            FROM stocks s
+            JOIN stock_prices sp ON s.id = sp.stock_id
+            WHERE s.symbol = %s AND s.last_updated >= %s
+            ORDER BY sp.date DESC
+        """, (symbol, datetime.now(timezone.utc) - timedelta(days=1)))
+        
+        rows = cur.fetchall()
+        if rows:
+            print(f"INFO: Found {len(rows)} rows for {symbol} in the database.")
+            
+            # Dynamically get column names from cursor description
+            colnames = [desc[0] for desc in cur.description]
+            
+            # Create a DataFrame from the fetched rows and column names
+            df = pd.DataFrame(rows, columns=colnames)
+            
+            # Convert column names to a consistent format (e.g., capitalize)
+            df.columns = [col.capitalize() for col in df.columns]
+            
+            # Rename columns to match the expected format
+            df = df.rename(columns={
+                'Date': 'Date',
+                'Open_price': 'Open',
+                'High_price': 'High',
+                'Low_price': 'Low',
+                'Close_price': 'Close',
+                'Volume': 'Volume'
+            })
+            
+            # Ensure 'Date' column is in datetime format and set it as the index
+            df['Date'] = pd.to_datetime(df['Date'])
+            df = df.set_index('Date')
+            
+            # Extract additional data from the first row
+            name = df['Name'].iloc[0]
+            prediction = df['Prediction'].iloc[0]
+            predicted_price = df['Predicted_price'].iloc[0]
+            predicted_date = df['Predicted_date'].iloc[0]
+            
+            # Select only the required columns for the final DataFrame
+            df = df[['Open', 'High', 'Low', 'Close', 'Volume']]
+            
+            return name, df, prediction, predicted_price, predicted_date
+
+    except Exception as e:
+        print(f"ERROR: Error fetching processed data for {symbol} from DB: {e}")
+    finally:
+        cur.close()
+        conn.close()
+        
+    return None, None, None, None, None
 
 def save_processed_stock_to_db(symbol: str, name: str, df: pd.DataFrame, prediction: str, predicted_price: float, predicted_date: str):
     conn = get_db_connection()
@@ -56,7 +111,16 @@ def save_processed_stock_to_db(symbol: str, name: str, df: pd.DataFrame, predict
 
 async def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: float = None, max_price: float = None):
     all_data = {}
-    symbols_to_fetch_live = list(symbols_map.keys())
+    symbols_to_fetch_live = []
+
+    # First, try to get data from the database
+    for symbol in symbols_map.keys():
+        name, df, prediction, predicted_price, predicted_date = get_processed_stock_from_db(symbol)
+        if df is not None:
+            all_data[symbol] = (df, prediction, predicted_price, predicted_date)
+            print(f"INFO: Found fresh data for {symbol} in the database.")
+        else:
+            symbols_to_fetch_live.append(symbol)
 
     if symbols_to_fetch_live:
         print(f"INFO: Batch fetching {len(symbols_to_fetch_live)} symbols from yfinance API.")

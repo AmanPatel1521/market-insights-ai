@@ -1,4 +1,12 @@
-from fastapi import FastAPI, HTTPException, UploadFile, File, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, UploadFile, File, WebSocket, WebSocketDisconnect, Response
+
+@app.middleware("http")
+async def add_no_cache_header(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List, Dict, Optional
@@ -560,29 +568,15 @@ def health_check():
     return {"status": "ok"}
 
 @app.get("/api/top-10-stocks", response_model=List[Stock])
-def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[float] = None):
+async def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[float] = None):
+    # Fetch all stock symbols and names
+    all_symbols_map = STOCK_NAMES
 
-    # Fetch data directly from the database
-    db_stocks_data = get_processed_stocks_from_db()
-    
-    processed_stocks: List[Stock] = []
+    # This will fetch all stocks from the database that have been updated in the last 24 hours
+    # and fetch the rest from the yfinance API
+    processed_stocks_map = await get_multiple_daily_prices(all_symbols_map, min_price, max_price)
 
-    for stock_data in db_stocks_data:
-        # Apply price filtering
-        if (min_price is None or stock_data["price"] >= min_price) and \
-           (max_price is None or stock_data["price"] <= max_price):
-            
-            processed_stocks.append(
-                Stock(
-                    symbol=stock_data["symbol"],
-                    name=STOCK_NAMES.get(stock_data["symbol"], stock_data["name"]),
-                    price=stock_data["price"],
-                    change=stock_data["change"],
-                    prediction=stock_data["prediction"],
-                    predicted_price=stock_data["predicted_price"],
-                    predicted_date=stock_data["predicted_date"],
-                )
-            )
+    processed_stocks = list(processed_stocks_map.values())
 
     # Sort and return the top 10
     prediction_order = {"Strong Buy": 5, "Buy": 4, "Hold": 3, "Sell": 2, "Strong Sell": 1}
@@ -621,14 +615,16 @@ def get_stock_detail(symbol: str):
     print(f"Fetching stock detail for symbol: {symbol}")
     yf_symbol = symbol.upper()
 
-    # Trigger an update for the specific stock
-    get_multiple_daily_prices({yf_symbol: STOCK_NAMES.get(yf_symbol, yf_symbol)})
-    
     # Get latest stock data and prediction
     stock_data_list = get_processed_stocks_from_db(symbol=yf_symbol)
     print(f"Found {len(stock_data_list)} stocks in DB for symbol {yf_symbol}")
     if not stock_data_list:
-        raise HTTPException(status_code=404, detail=f"Stock symbol {symbol} not found or data not processed.")
+        # If not in DB, fetch it
+        get_multiple_daily_prices({yf_symbol: STOCK_NAMES.get(yf_symbol, yf_symbol)})
+        stock_data_list = get_processed_stocks_from_db(symbol=yf_symbol)
+        if not stock_data_list:
+            raise HTTPException(status_code=404, detail=f"Stock symbol {symbol} not found or data not processed.")
+
     stock_data = stock_data_list[0]
     print(f"Stock data from DB: {stock_data}")
 
