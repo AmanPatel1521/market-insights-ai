@@ -50,7 +50,12 @@ export default function StockTable({ initialStocks, loading, priceRange, onPrice
   }, [initialStocks]);
 
   useEffect(() => {
-    const ws = new WebSocket(process.env.NEXT_PUBLIC_WEBSOCKET_URL || "wss://market-insights-ai-backend.onrender.com/ws/stock-updates"); // Connect to your backend WebSocket
+    const wsUrl = process.env.NEXT_PUBLIC_WEBSOCKET_URL;
+    if (!wsUrl) {
+      console.error("WebSocket URL is not defined");
+      return;
+    }
+    const ws = new WebSocket(wsUrl);
 
     ws.onopen = () => {
       console.log("WebSocket connected");

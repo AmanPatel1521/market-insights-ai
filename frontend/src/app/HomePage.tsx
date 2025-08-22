@@ -44,7 +44,12 @@ export default function HomePage() {
 
     fetchStocks();
 
-    const ws = new WebSocket(`${process.env.NEXT_PUBLIC_WEBSOCKET_URL}/ws/stock-updates`);
+    const wsUrl = process.env.NEXT_PUBLIC_WEBSOCKET_URL;
+    if (!wsUrl) {
+      console.error("WebSocket URL is not defined");
+      return;
+    }
+    const ws = new WebSocket(wsUrl);
 
     ws.onmessage = (event) => {
       const updatedStocks = JSON.parse(event.data);
