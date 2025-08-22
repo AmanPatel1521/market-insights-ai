@@ -44,7 +44,7 @@ export default function HomePage() {
 
     fetchStocks();
 
-    const ws = new WebSocket(`${process.env.NEXT_PUBLIC_WS_API_URL}/ws/stock-updates`);
+    const ws = new WebSocket(`${process.env.NEXT_PUBLIC_WEBSOCKET_URL}/ws/stock-updates`);
 
     ws.onmessage = (event) => {
       const updatedStocks = JSON.parse(event.data);
