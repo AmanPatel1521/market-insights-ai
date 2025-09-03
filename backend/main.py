@@ -66,6 +66,20 @@ class ImagePredictionResponse(BaseModel):
 
 app = FastAPI()
 
+# CORS Middleware
+origins = [
+    "http://localhost:3000",
+    "https://market-insights-ai.vercel.app",
+    "https://market-insights-ai-frontend.vercel.app",
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 @app.middleware("http")
 async def add_no_cache_header(request, call_next):
     response = await call_next(request)
@@ -121,17 +135,6 @@ async def update_all_stocks_job():
         print(f"INFO: Broadcasted updates for {len(updated_stocks_from_api)} stocks from API.")
     else:
         print("INFO: No API stock updates to broadcast.")
-
-
-# CORS Middleware
-origins = ["http://localhost:3000", "https://market-insights-ai.vercel.app"]
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 @app.websocket("/ws/stock-updates")
 async def websocket_endpoint(websocket: WebSocket):
