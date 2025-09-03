@@ -11,7 +11,7 @@ import numpy as np
 import random
 import asyncio
 from database import create_tables, get_processed_stocks_from_db, get_stock_historical_data_from_db
-from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from financial_data_api import get_multiple_daily_prices
 import pytesseract
 from thefuzz import fuzz
@@ -105,7 +105,7 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
-scheduler = BackgroundScheduler()
+scheduler = AsyncIOScheduler()
 
 async def simulate_stock_price_change(stock: Stock) -> Stock:
     # Simulate a small random price change
@@ -146,7 +146,7 @@ async def websocket_endpoint(websocket: WebSocket):
         manager.disconnect(websocket)
 
 @app.on_event("startup")
-def on_startup():
+async def on_startup():
     # This will create the tables with the new indicator columns
     create_tables()
     scheduler.add_job(update_all_stocks_job, 'interval', seconds=5) # Schedule to run every 5 seconds
