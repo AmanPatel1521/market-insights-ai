@@ -540,6 +540,7 @@ STOCK_NAMES: Dict[str, str] = {
     "ADANIGAS.BO": "Adani Total Gas Ltd (BOM)"
 }
 
+@app.get("/health")
 def health_check():
     return {"status": "ok"}
 
