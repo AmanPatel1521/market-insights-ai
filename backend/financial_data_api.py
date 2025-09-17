@@ -22,7 +22,7 @@ def get_processed_stock_from_db(symbol: str):
             JOIN stock_prices sp ON s.id = sp.stock_id
             WHERE s.symbol = %s AND s.last_updated >= %s
             ORDER BY sp.date DESC
-        """, (symbol, datetime.now(timezone.utc) - timedelta(days=1)))
+        """, (symbol, datetime.utcnow() - timedelta(days=1)))
         
         rows = cur.fetchall()
         if rows:
@@ -124,13 +124,14 @@ async def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: floa
 
     if symbols_to_fetch_live:
         print(f"INFO: Batch fetching {len(symbols_to_fetch_live)} symbols from yfinance API.")
+        live_hist = None
         try:
             live_hist = yf.download(symbols_to_fetch_live, period="2y", group_by='ticker', auto_adjust=False)
         except Exception as e:
             print(f"ERROR: yfinance download failed: {e}")
-            live_hist = None
+            print(traceback.format_exc())
 
-        if live_hist is not None:
+        if live_hist is not None and not live_hist.empty:
             for symbol in symbols_to_fetch_live:
                 print(f"INFO: Processing symbol: {symbol}")
                 try:
@@ -183,5 +184,6 @@ async def get_multiple_daily_prices(symbols_map: dict[str, str], min_price: floa
             print(f"INFO: Skipping {symbol} as its price ({df['Close'].iloc[-1]}) is outside the filter range.")
             
     return filtered_data
+
 
 
