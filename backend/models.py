@@ -14,7 +14,6 @@ class Stock(BaseModel):
     def model_dump(self, **kwargs):
         data = super().model_dump(**kwargs)
         data['change'] = f"{self.change:.2f}%"
-        # Ensure optional fields are present, even if None, for consistent JSON structure
         data['predicted_price'] = self.predicted_price
         data['predicted_date'] = self.predicted_date
         return data

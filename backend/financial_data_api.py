@@ -23,7 +23,6 @@ async def get_multiple_daily_prices(symbols_map: dict[str, str]) -> Dict[str, St
 
         for symbol, name in symbols_map.items():
             try:
-                # For single stock download, yfinance returns a DataFrame, not a dict of DataFrames
                 hist = live_hist_data[symbol] if len(symbols_list) > 1 else live_hist_data
                 
                 if hist.empty or 'Close' not in hist.columns or hist['Close'].isnull().all():
@@ -48,13 +47,11 @@ async def get_multiple_daily_prices(symbols_map: dict[str, str]) -> Dict[str, St
                 )
             except Exception as e:
                 print(f"ERROR: Error processing {symbol} from batch data: {e}")
-                # print(traceback.format_exc())
 
         return all_stocks_map
 
     except Exception as e:
         print(f"ERROR: yfinance download failed for batch update: {e}")
-        # print(traceback.format_exc())
         return {}
 
 async def get_live_stock_detail_data(symbol: str) -> pd.DataFrame | None:
@@ -67,8 +64,7 @@ async def get_live_stock_detail_data(symbol: str) -> pd.DataFrame | None:
         if hist.empty:
             return None
 
-        # process_stock_data returns: df, prediction, predicted_price, predicted_date
-        processed_data = process_stock_data(hist, predict_price_enabled=False) # Prediction not needed here
+        processed_data = process_stock_data(hist, predict_price_enabled=False)
         if processed_data is None:
             return None
         
