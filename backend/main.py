@@ -150,7 +150,7 @@ async def websocket_endpoint(websocket: WebSocket):
 async def on_startup():
     # This will create the tables with the new indicator columns
     create_tables()
-    scheduler.add_job(update_all_stocks_job, 'interval', seconds=5) # Schedule to run every 5 seconds
+    scheduler.add_job(update_all_stocks_job, 'interval', minutes=5) # Schedule to run every 5 minutes
     scheduler.start()
     print("INFO: APScheduler started. Stock data updates scheduled.")
 
