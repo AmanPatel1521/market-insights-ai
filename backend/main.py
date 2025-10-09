@@ -1,7 +1,6 @@
 from __future__ import annotations
 from fastapi import FastAPI, HTTPException, UploadFile, File, WebSocket, WebSocketDisconnect, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 from typing import List, Dict, Optional
 from PIL import Image
 import io
@@ -11,59 +10,22 @@ import os
 import numpy as np
 import random
 import asyncio
-from database import create_tables, get_processed_stocks_from_db, get_stock_historical_data_from_db
+from datetime import datetime, timezone
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from financial_data_api import get_multiple_daily_prices
 import pytesseract
 from thefuzz import fuzz
 
-# Pydantic Models
-class Stock(BaseModel):
-    symbol: str
-    name: str
-    price: float
-    change: float
-    prediction: str
-    predicted_price: Optional[float] = None
-    predicted_date: Optional[str] = None
+# Import models from the new models.py file
+from models import Stock, StockDetail, HistoricalDataPoint, ImagePredictionResponse
 
-    def model_dump(self, **kwargs):
-        data = super().model_dump(**kwargs)
-        data['change'] = f"{self.change:.2f}%"
-        # Ensure optional fields are present, even if None, for consistent JSON structure
-        data['predicted_price'] = self.predicted_price
-        data['predicted_date'] = self.predicted_date
-        return data
+# Import the refactored financial data API functions
+from financial_data_api import get_multiple_daily_prices, get_live_stock_detail_data
 
-class HistoricalDataPoint(BaseModel):
-    date: str
-    open: float
-    high: float
-    low: float
-    close: float
-    volume: float
-    rsi: Optional[float] = None
-    macd: Optional[float] = None
-    macd_signal: Optional[float] = None
-    sma20: Optional[float] = None
-    sma50: Optional[float] = None
-    ema12: Optional[float] = None
-    ema26: Optional[float] = None
-    bb_upper: Optional[float] = None
-    bb_middle: Optional[float] = None
-    bb_lower: Optional[float] = None
-    stoch_k: Optional[float] = None
-    stoch_d: Optional[float] = None
-    sma200: Optional[float] = None
-
-class StockDetail(Stock):
-    historical_data: List[HistoricalDataPoint]
-
-class ImagePredictionResponse(BaseModel):
-    prediction: str
-    entry_price: Optional[float] = None
-    exit_price: Optional[float] = None
-    symbol: Optional[str] = None
+# In-memory cache for stock data
+stock_data_cache: Dict[str, any] = {
+    "data": [],
+    "last_updated": None,
+}
 
 app = FastAPI()
 
@@ -105,37 +67,28 @@ class ConnectionManager:
             await connection.send_text(message)
 
 manager = ConnectionManager()
-
 scheduler = AsyncIOScheduler()
 
-async def simulate_stock_price_change(stock: Stock) -> Stock:
-    # Simulate a small random price change
-    change_percent = (random.random() * 0.20 - 0.10)  # -10% to +10% change
-    new_price = stock.price * (1 + change_percent)
-    change = (new_price - stock.price) / stock.price * 100
-    
-    return Stock(
-        symbol=stock.symbol,
-        name=stock.name,
-        price=round(new_price, 2),
-        change=round(change, 2),
-        prediction=stock.prediction,
-        predicted_price=stock.predicted_price,
-        predicted_date=stock.predicted_date,
-    )
-
 async def update_all_stocks_job():
+    """
+    Background job to fetch stock data for all symbols and update the in-memory cache.
+    """
     print("INFO: Running scheduled stock data update...")
-    # Also, periodically fetch and update all stocks (less frequently)
-    # This ensures that even non-simulated stocks get updated and new stocks are added
-    # You might want to adjust this logic based on your needs (e.g., separate jobs)
-    # For now, keeping the existing periodic fetch for all stocks
-    updated_stocks_from_api = await get_multiple_daily_prices(STOCK_NAMES)
-    if updated_stocks_from_api:
-        await manager.broadcast(json.dumps([stock.model_dump() for stock in updated_stocks_from_api.values()]))
-        print(f"INFO: Broadcasted updates for {len(updated_stocks_from_api)} stocks from API.")
-    else:
-        print("INFO: No API stock updates to broadcast.")
+    try:
+        processed_stocks_map = await get_multiple_daily_prices(STOCK_NAMES)
+
+        if processed_stocks_map:
+            # Update cache
+            stock_data_cache["data"] = list(processed_stocks_map.values())
+            stock_data_cache["last_updated"] = datetime.now(timezone.utc)
+            
+            # Broadcast updates to connected WebSocket clients
+            await manager.broadcast(json.dumps([stock.model_dump() for stock in stock_data_cache["data"]]))
+            print(f"INFO: Cache updated and broadcasted for {len(stock_data_cache['data'])} stocks.")
+        else:
+            print("INFO: No stock data returned from processing job.")
+    except Exception as e:
+        print(f"ERROR: An error occurred in the stock update job: {e}")
 
 @app.websocket("/ws/stock-updates")
 async def websocket_endpoint(websocket: WebSocket):
@@ -148,9 +101,11 @@ async def websocket_endpoint(websocket: WebSocket):
 
 @app.on_event("startup")
 async def on_startup():
-    # This will create the tables with the new indicator columns
-    create_tables()
-    scheduler.add_job(update_all_stocks_job, 'interval', minutes=5) # Schedule to run every 5 minutes
+    # Immediately run the job on startup to populate the cache
+    print("INFO: Triggering initial stock data fetch...")
+    asyncio.create_task(update_all_stocks_job())
+    
+    scheduler.add_job(update_all_stocks_job, 'interval', minutes=15) # Schedule to run every 15 minutes
     scheduler.start()
     print("INFO: APScheduler started. Stock data updates scheduled.")
 
@@ -547,88 +502,101 @@ def health_check():
 
 @app.get("/api/top-10-stocks", response_model=List[Stock])
 async def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[float] = None):
-    # Fetch all stock symbols and names
-    all_symbols_map = STOCK_NAMES
+    """
+    Gets the top 10 stocks from the in-memory cache, with optional price filtering.
+    """
+    if not stock_data_cache["data"]:
+        # If cache is empty, return an empty list to prevent timeouts on first load.
+        print("WARN: Stock cache is empty. Returning empty list for top-10 request.")
+        return []
 
-    # This will fetch all stocks from the database that have been updated in the last 24 hours
-    # and fetch the rest from the yfinance API
-    processed_stocks_map = await get_multiple_daily_prices(all_symbols_map, min_price, max_price)
-
-    processed_stocks = list(processed_stocks_map.values())
+    # Filter stocks based on the price range from the cache
+    filtered_stocks = stock_data_cache["data"]
+    if min_price is not None:
+        filtered_stocks = [s for s in filtered_stocks if s.price >= min_price]
+    if max_price is not None:
+        filtered_stocks = [s for s in filtered_stocks if s.price <= max_price]
 
     # Sort and return the top 10
     prediction_order = {"Strong Buy": 5, "Buy": 4, "Hold": 3, "Sell": 2, "Strong Sell": 1}
-    processed_stocks.sort(key=lambda x: prediction_order.get(x.prediction, 0), reverse=True)
-    return processed_stocks[:10]
+    # Sort by prediction score (descending), then by price (descending) as a tie-breaker
+    filtered_stocks.sort(key=lambda x: (prediction_order.get(x.prediction, 0), x.price), reverse=True)
+    
+    return filtered_stocks[:10]
 
 @app.get("/api/search-stocks", response_model=List[Stock])
 def search_stocks(query: str):
-    all_stocks = get_processed_stocks_from_db()
+    """
+    Searches for stocks in the in-memory cache based on a query string.
+    """
+    if not stock_data_cache["data"]:
+        print("WARN: Stock cache is empty. Returning empty list for search request.")
+        return []
+
     search_results = []
-    for stock_data in all_stocks:
-        symbol = stock_data["symbol"]
-        name = STOCK_NAMES.get(symbol, stock_data["name"])
+    # The cache contains Stock objects, not dicts
+    for stock in stock_data_cache["data"]:
         # Calculate similarity score
-        score = fuzz.token_set_ratio(query.lower(), name.lower())
-        starts_with = name.lower().startswith(query.lower()) or symbol.lower().startswith(query.lower())
+        score = fuzz.token_set_ratio(query.lower(), stock.name.lower())
+        starts_with = stock.name.lower().startswith(query.lower()) or stock.symbol.lower().startswith(query.lower())
+        
         if starts_with or score > 75: # Adjust threshold as needed
-            search_results.append(
-                (Stock(
-                    symbol=symbol,
-                    name=name,
-                    price=stock_data["price"],
-                    change=stock_data["change"],
-                    prediction=stock_data["prediction"],
-                    predicted_price=stock_data["predicted_price"],
-                    predicted_date=stock_data["predicted_date"],
-                ), starts_with, score)
-            )
+            search_results.append((stock, starts_with, score))
+            
     # Sort results: starts_with first, then by score
     search_results.sort(key=lambda x: (x[1], x[2]), reverse=True)
     return [stock for stock, _, _ in search_results]
 
 
 @app.get("/api/stock/{symbol}", response_model=StockDetail)
-def get_stock_detail(symbol: str):
+async def get_stock_detail(symbol: str):
     print(f"Fetching stock detail for symbol: {symbol}")
     yf_symbol = symbol.upper()
 
-    # Get latest stock data and prediction
-    stock_data_list = get_processed_stocks_from_db(symbol=yf_symbol)
-    print(f"Found {len(stock_data_list)} stocks in DB for symbol {yf_symbol}")
-    if not stock_data_list:
-        # If not in DB, fetch it
-        get_multiple_daily_prices({yf_symbol: STOCK_NAMES.get(yf_symbol, yf_symbol)})
-        stock_data_list = get_processed_stocks_from_db(symbol=yf_symbol)
-        if not stock_data_list:
-            raise HTTPException(status_code=404, detail=f"Stock symbol {symbol} not found or data not processed.")
+    # Find the base stock data from the cache
+    base_stock_data = next((s for s in stock_data_cache["data"] if s.symbol == yf_symbol), None)
 
-    stock_data = stock_data_list[0]
-    print(f"Stock data from DB: {stock_data}")
+    if not base_stock_data:
+        raise HTTPException(status_code=404, detail=f"Stock symbol {symbol} not found in cache.")
 
-    # Get historical data
-    historical_data_list = get_stock_historical_data_from_db(yf_symbol)
-    if not historical_data_list:
-        raise HTTPException(status_code=404, detail=f"Historical data for {symbol} not found.")
+    # Fetch the live historical data
+    historical_df = await get_live_stock_detail_data(yf_symbol)
+    if historical_df is None:
+        raise HTTPException(status_code=404, detail=f"Could not fetch live historical data for {symbol}.")
 
-    change = 0.0
-    if len(historical_data_list) >= 2:
-        latest_price = historical_data_list[-1]['close']
-        previous_price = historical_data_list[-2]['close']
-        if latest_price is not None and previous_price is not None:
-            change = latest_price - previous_price
+    # Convert dataframe to list of HistoricalDataPoint models
+    historical_data_list = [
+        HistoricalDataPoint(
+            date=index.strftime('%Y-%m-%d'),
+            open=row['Open'],
+            high=row['High'],
+            low=row['Low'],
+            close=row['Close'],
+            volume=row['Volume'],
+            rsi=row.get('RSI'),
+            macd=row.get('MACD'),
+            macd_signal=row.get('MACD_Signal'),
+            sma20=row.get('SMA20'),
+            sma50=row.get('SMA50'),
+            ema12=row.get('EMA12'),
+            ema26=row.get('EMA26'),
+            bb_upper=row.get('BB_upper'),
+            bb_middle=row.get('BB_middle'),
+            bb_lower=row.get('BB_lower'),
+            stoch_k=row.get('STOCH_K'),
+            stoch_d=row.get('STOCH_D'),
+            sma200=row.get('SMA200'),
+        )
+        for index, row in historical_df.iterrows()
+    ]
 
+    # Combine cached data and live historical data for the response
     response_data = StockDetail(
-        symbol=stock_data["symbol"],
-        name=stock_data["name"],
-        price=stock_data["price"],
-        change=change,
-        prediction=stock_data["prediction"],
-        predicted_price=stock_data["predicted_price"],
-        predicted_date=stock_data["predicted_date"],
+        **base_stock_data.model_dump(),
         historical_data=historical_data_list,
     )
-    print(f"Returning stock detail: {response_data.symbol}")
+    
+    print(f"Returning stock detail for: {response_data.symbol}")
     return response_data
 
 @app.post("/api/predict-from-image", response_model=ImagePredictionResponse)
@@ -653,7 +621,7 @@ async def predict_from_image(file: UploadFile = File(...)):
             "Specifically, determine a suggested 'entry_price' and 'exit_price' for a trade. "
             "If you can identify any numerical values from the chart (e.g., current price, axis labels), "
             "consider them in your analysis. Here is some text extracted from the image by OCR: "
-            f'"{extracted_text}". '
+            f'"{extracted_text}". ' 
             "Respond with only a JSON object containing four keys: "
             "'prediction', which should be either 'Long' or 'Short'; "
             "'entry_price', which should be a float representing the suggested entry price; "
