@@ -14,13 +14,22 @@ def get_db_connection():
         raise ValueError("DATABASE_URL environment variable is not set")
     
     result = urlparse(DATABASE_URL)
+    schema = result.username
+
     conn = psycopg2.connect(
         dbname=result.path[1:],
         user=result.username,
         password=result.password,
         host=result.hostname,
-        port=result.port
+        port=result.port,
+        options=f'-c search_path={schema},public'
     )
+
+    # Create the user's schema if it doesn't exist
+    with conn.cursor() as cur:
+        cur.execute(f"CREATE SCHEMA IF NOT EXISTS {schema};")
+        conn.commit()
+
     return conn
 
 def create_tables():
@@ -30,7 +39,7 @@ def create_tables():
 
     # Create a table for storing stock data and the final prediction
     cur.execute("""
-        CREATE TABLE IF NOT EXISTS public.stocks (
+        CREATE TABLE IF NOT EXISTS stocks (
             id SERIAL PRIMARY KEY,
             symbol VARCHAR(20) NOT NULL UNIQUE,
             name VARCHAR(100) NOT NULL,
@@ -43,7 +52,7 @@ def create_tables():
 
     # Create a table for storing historical price data and calculated indicators
     cur.execute("""
-        CREATE TABLE IF NOT EXISTS public.stock_prices (
+        CREATE TABLE IF NOT EXISTS stock_prices (
             id SERIAL PRIMARY KEY,
             stock_id INTEGER REFERENCES stocks(id),
             date DATE NOT NULL,
