@@ -11,7 +11,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.get("/api/top-10-stocks")
+@app.api_route("/api/top-10-stocks", methods=["GET", "HEAD"])
 def get_top_10_stocks():
     return [{"symbol": "TEST", "name": "Test Stock", "price": 100, "change": 1, "prediction": "Buy"}]
 
