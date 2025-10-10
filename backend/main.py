@@ -1,8 +1,9 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from typing import List
+from pydantic import BaseModel
 
-class Stock:
+class Stock(BaseModel):
     symbol: str
     name: str
     price: float
