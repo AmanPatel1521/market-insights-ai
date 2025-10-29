@@ -24,12 +24,12 @@ export default function HomePage() {
   useEffect(() => {
     const fetchStocks = async () => {
       setLoading(true);
-      let url = `${process.env.NEXT_PUBLIC_API_URL}/api/top-10-stocks`;
+      let url = `${process.env.NEXT_PUBLIC_API_URL}/api/top-stocks`;
       if (searchQuery) {
         url = `${process.env.NEXT_PUBLIC_API_URL}/api/search-stocks?query=${searchQuery}`;
       } else if (priceRange !== 'All') {
         const [min, max] = priceRange.split('-');
-        url = `${process.env.NEXT_PUBLIC_API_URL}/api/top-10-stocks?min_price=${min}&max_price=${max}`;
+        url = `${process.env.NEXT_PUBLIC_API_URL}/api/top-stocks?min_price=${min}&max_price=${max}`;
       }
       try {
         const res = await fetch(url, { cache: 'no-store' });
@@ -44,7 +44,7 @@ export default function HomePage() {
 
     fetchStocks();
 
-    const wsUrl = process.env.NEXT_PUBLIC_WEBSOCKET_URL;
+    const wsUrl = process.env.NEXT_PUBLIC_API_URL ? process.env.NEXT_PUBLIC_API_URL.replace("http", "ws") + "/ws/stock-updates" : "";
     if (!wsUrl) {
       console.error("WebSocket URL is not defined");
       return;

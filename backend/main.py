@@ -105,15 +105,15 @@ async def websocket_endpoint(websocket: WebSocket):
     except WebSocketDisconnect:
         manager.disconnect(websocket)
 
-# @app.on_event("startup")
-# async def on_startup():
-#     # Immediately run the job on startup to populate the cache
-#     print("INFO: Triggering initial stock data fetch...")
-#     asyncio.create_task(update_all_stocks_job())
+@app.on_event("startup")
+async def on_startup():
+    # Immediately run the job on startup to populate the cache
+    print("INFO: Triggering initial stock data fetch...")
+    asyncio.create_task(update_all_stocks_job())
     
-#     scheduler.add_job(update_all_stocks_job, 'interval', minutes=15) # Schedule to run every 15 minutes
-#     scheduler.start()
-#     print("INFO: APScheduler started. Stock data updates scheduled.")
+    scheduler.add_job(update_all_stocks_job, 'interval', minutes=15) # Schedule to run every 15 minutes
+    scheduler.start()
+    print("INFO: APScheduler started. Stock data updates scheduled.")
 
 @app.on_event("shutdown")
 def on_shutdown():
@@ -502,12 +502,12 @@ STOCK_NAMES: Dict[str, str] = {
     "ADANIGAS.BO": "Adani Total Gas Ltd (BOM)"
 }
 
-@app.api_route("/health", methods=['GET', 'HEAD'])
+@app.get("/health")
 def health_check():
     return {"status": "ok"}
 
-@app.api_route("/api/top-10-stocks", response_model=List[Stock], methods=['GET', 'HEAD'])
-async def get_top_10_stocks(min_price: Optional[float] = None, max_price: Optional[float] = None):
+@app.get("/api/top-stocks", response_model=List[Stock])
+async def get_top_stocks(min_price: Optional[float] = None, max_price: Optional[float] = None):
     """
     Gets the top 10 stocks from the in-memory cache, with optional price filtering.
     """
@@ -530,7 +530,7 @@ async def get_top_10_stocks(min_price: Optional[float] = None, max_price: Option
     
     return filtered_stocks[:10]
 
-@app.api_route("/api/search-stocks", response_model=List[Stock], methods=['GET', 'HEAD'])
+@app.get("/api/search-stocks", response_model=List[Stock])
 def search_stocks(query: str):
     """
     Searches for stocks in the in-memory cache based on a query string.
@@ -554,7 +554,7 @@ def search_stocks(query: str):
     return [stock for stock, _, _ in search_results]
 
 
-@app.api_route("/api/stock/{symbol}", response_model=StockDetail, methods=['GET', 'HEAD'])
+@app.get("/api/stock/{symbol}", response_model=StockDetail)
 async def get_stock_detail(symbol: str):
     print(f"Fetching stock detail for symbol: {symbol}")
     yf_symbol = symbol.upper()
@@ -605,7 +605,7 @@ async def get_stock_detail(symbol: str):
     print(f"Returning stock detail for: {response_data.symbol}")
     return response_data
 
-@app.post("/api/predict-from-image", response_model=ImagePredictionResponse)
+@app.post("/api/predict_from_image", response_model=ImagePredictionResponse)
 async def predict_from_image(file: UploadFile = File(...)):
     try:
         image_data = await file.read()
@@ -630,7 +630,7 @@ async def predict_from_image(file: UploadFile = File(...)):
             "Specifically, determine a suggested 'entry_price' and 'exit_price' for a trade. "
             "If you can identify any numerical values from the chart (e.g., current price, axis labels), "
             "consider them in your analysis. Here is some text extracted from the image by OCR: "
-            f'"{extracted_text}". '
+            f'"{extracted_text}". ' 
             "Respond with only a JSON object containing four keys: "
             "'prediction', which should be either 'Long' or 'Short'; "
             "'entry_price', which should be a float representing the suggested entry price; "

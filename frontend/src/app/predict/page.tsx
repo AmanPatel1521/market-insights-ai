@@ -29,7 +29,7 @@ export default function PredictPage() {
     formData.append('file', fileToPredict);
 
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/predict-from-image`, {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/predict_from_image`, {
         method: 'POST',
         body: formData,
       });
