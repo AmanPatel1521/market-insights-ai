@@ -41,9 +41,14 @@ stock_data_cache: Dict[str, any] = {
 app = FastAPI()
 
 # CORS Middleware
+origins = [
+    "http://localhost:3000",
+    "https://market-insights-ai.vercel.app",
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
