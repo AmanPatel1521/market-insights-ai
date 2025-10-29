@@ -110,15 +110,15 @@ async def websocket_endpoint(websocket: WebSocket):
     except WebSocketDisconnect:
         manager.disconnect(websocket)
 
-@app.on_event("startup")
-async def on_startup():
-    # Immediately run the job on startup to populate the cache
-    print("INFO: Triggering initial stock data fetch...")
-    asyncio.create_task(update_all_stocks_job())
-    
-    scheduler.add_job(update_all_stocks_job, 'interval', minutes=15) # Schedule to run every 15 minutes
-    scheduler.start()
-    print("INFO: APScheduler started. Stock data updates scheduled.")
+# @app.on_event("startup")
+# async def on_startup():
+#     # Immediately run the job on startup to populate the cache
+#     print("INFO: Triggering initial stock data fetch...")
+#     asyncio.create_task(update_all_stocks_job())
+#     
+#     scheduler.add_job(update_all_stocks_job, 'interval', minutes=15) # Schedule to run every 15 minutes
+#     scheduler.start()
+#     print("INFO: APScheduler started. Stock data updates scheduled.")
 
 @app.on_event("shutdown")
 def on_shutdown():
