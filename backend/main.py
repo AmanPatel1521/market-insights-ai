@@ -83,23 +83,34 @@ scheduler = AsyncIOScheduler()
 async def update_all_stocks_job():
     """
     Background job to fetch stock data for all symbols and update the in-memory cache.
+    Fetches data in batches to avoid overwhelming the yfinance API.
     """
     print("INFO: Running scheduled stock data update...")
-    try:
-        processed_stocks_map = await get_multiple_daily_prices(STOCK_NAMES)
+    all_symbols = list(STOCK_NAMES.keys())
+    batch_size = 50  # Process 50 stocks at a time
+    processed_stocks_map = {}
 
-        if processed_stocks_map:
-            # Update cache
-            stock_data_cache["data"] = list(processed_stocks_map.values())
-            stock_data_cache["last_updated"] = datetime.now(timezone.utc)
-            
-            # Broadcast updates to connected WebSocket clients
-            await manager.broadcast(json.dumps([stock.model_dump() for stock in stock_data_cache["data"]]))
-            print(f"INFO: Cache updated and broadcasted for {len(stock_data_cache['data'])} stocks.")
-        else:
-            print("INFO: No stock data returned from processing job.")
-    except Exception as e:
-        print(f"ERROR: An error occurred in the stock update job: {e}")
+    for i in range(0, len(all_symbols), batch_size):
+        batch_symbols = all_symbols[i:i + batch_size]
+        print(f"INFO: Processing batch {i//batch_size + 1}/{(len(all_symbols) + batch_size - 1)//batch_size}...")
+        try:
+            batch_processed_stocks = await get_multiple_daily_prices(batch_symbols)
+            if batch_processed_stocks:
+                processed_stocks_map.update(batch_processed_stocks)
+            await asyncio.sleep(5)  # Add a delay between batches to be nice to the API
+        except Exception as e:
+            print(f"ERROR: An error occurred in batch {i//batch_size + 1}: {e}")
+
+    if processed_stocks_map:
+        # Update cache
+        stock_data_cache["data"] = list(processed_stocks_map.values())
+        stock_data_cache["last_updated"] = datetime.now(timezone.utc)
+        
+        # Broadcast updates to connected WebSocket clients
+        await manager.broadcast(json.dumps([stock.model_dump() for stock in stock_data_cache["data"]]))
+        print(f"INFO: Cache updated and broadcasted for {len(stock_data_cache['data'])} stocks.")
+    else:
+        print("INFO: No stock data returned from processing job.")
 
 @app.websocket("/ws/stock-updates")
 async def websocket_endpoint(websocket: WebSocket):
@@ -110,15 +121,15 @@ async def websocket_endpoint(websocket: WebSocket):
     except WebSocketDisconnect:
         manager.disconnect(websocket)
 
-# @app.on_event("startup")
-# async def on_startup():
-#     # Immediately run the job on startup to populate the cache
-#     print("INFO: Triggering initial stock data fetch...")
-#     asyncio.create_task(update_all_stocks_job())
-#     
-#     scheduler.add_job(update_all_stocks_job, 'interval', minutes=15) # Schedule to run every 15 minutes
-#     scheduler.start()
-#     print("INFO: APScheduler started. Stock data updates scheduled.")
+@app.on_event("startup")
+async def on_startup():
+    # Immediately run the job on startup to populate the cache
+    print("INFO: Triggering initial stock data fetch...")
+    asyncio.create_task(update_all_stocks_job())
+    
+    scheduler.add_job(update_all_stocks_job, 'interval', minutes=15) # Schedule to run every 15 minutes
+    scheduler.start()
+    print("INFO: APScheduler started. Stock data updates scheduled.")
 
 @app.on_event("shutdown")
 def on_shutdown():
