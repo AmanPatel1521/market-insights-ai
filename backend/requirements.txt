@@ -16,3 +16,4 @@ holidays
 thefuzz
 websockets
 gunicorn
+redis
