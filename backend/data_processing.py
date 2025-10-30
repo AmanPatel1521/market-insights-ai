@@ -101,10 +101,10 @@ def process_stock_data(df: pd.DataFrame, predict_price_enabled: bool = True) -> 
     df['ichimoku_conversion_line'] = ichimoku.ichimoku_conversion_line()
 
     # Feature Engineering
-    df['price_change_1d'] = df['Close'].pct_change(1)
-    df['price_change_5d'] = df['Close'].pct_change(5)
-    df['price_change_10d'] = df['Close'].pct_change(10)
-    df['price_change_20d'] = df['Close'].pct_change(20)
+    df.loc[:, 'price_change_1d'] = df['Close'].pct_change(1, fill_method=None)
+    df.loc[:, 'price_change_5d'] = df['Close'].pct_change(5, fill_method=None)
+    df.loc[:, 'price_change_10d'] = df['Close'].pct_change(10, fill_method=None)
+    df.loc[:, 'price_change_20d'] = df['Close'].pct_change(20, fill_method=None)
     df['sma20_diff'] = (df['Close'] - df['SMA20']) / df['SMA20']
     df['macd_diff'] = df['MACD'] - df['MACD_Signal']
 
