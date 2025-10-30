@@ -50,7 +50,7 @@ export default function StockTable({ initialStocks, loading, priceRange, onPrice
   }, [initialStocks]);
 
   useEffect(() => {
-    const wsUrl = process.env.NEXT_PUBLIC_WEBSOCKET_URL;
+    const wsUrl = process.env.NEXT_PUBLIC_API_URL ? process.env.NEXT_PUBLIC_API_URL.replace(/^http/, 'ws') + '/ws/stock-updates' : '';
     if (!wsUrl) {
       console.error("WebSocket URL is not defined");
       return;

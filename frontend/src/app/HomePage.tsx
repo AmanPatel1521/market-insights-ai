@@ -44,7 +44,7 @@ export default function HomePage() {
 
     fetchStocks();
 
-    const wsUrl = process.env.NEXT_PUBLIC_API_URL ? process.env.NEXT_PUBLIC_API_URL.replace("http", "ws") + "/ws/stock-updates" : "";
+    const wsUrl = process.env.NEXT_PUBLIC_API_URL ? process.env.NEXT_PUBLIC_API_URL.replace(/^http/, 'ws') + '/ws/stock-updates' : '';
     if (!wsUrl) {
       console.error("WebSocket URL is not defined");
       return;
