@@ -111,10 +111,11 @@ async def update_all_stocks_job():
     processed_stocks_map = {}
 
     for i in range(0, len(all_symbols), batch_size):
-        batch_symbols = all_symbols[i:i + batch_size]
+        batch_symbol_list = all_symbols[i:i + batch_size]
+        batch_symbols_map = {symbol: STOCK_NAMES[symbol] for symbol in batch_symbol_list}
         print(f"INFO: Processing batch {i//batch_size + 1}/{(len(all_symbols) + batch_size - 1)//batch_size}...")
         try:
-            batch_processed_stocks = await get_multiple_daily_prices(batch_symbols)
+            batch_processed_stocks = await get_multiple_daily_prices(batch_symbols_map)
             if batch_processed_stocks:
                 processed_stocks_map.update(batch_processed_stocks)
             await asyncio.sleep(5)  # Add a delay between batches to be nice to the API
