@@ -84,6 +84,7 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
     };
 
     ws.onmessage = (event) => {
+      console.log("WebSocket message received:", event.data);
       const updatedStocks: StockDetailData[] = JSON.parse(event.data);
       updatedStocks.forEach((updatedStock) => {
         if (stock && updatedStock.symbol === stock.symbol) {
