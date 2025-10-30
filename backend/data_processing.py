@@ -63,6 +63,7 @@ def predict_price(df: pd.DataFrame) -> Optional[Tuple[float, str]]:
     return float(predicted_price), predicted_date.strftime("%Y-%m-%d")
 
 def process_stock_data(df: pd.DataFrame, predict_price_enabled: bool = True) -> Optional[Tuple[pd.DataFrame, str, Optional[float], Optional[str]]]:
+    df = df.copy()
     if df.empty or len(df) < 50:
         return None
 

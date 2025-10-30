@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 import pytesseract
 from thefuzz import fuzz
+from contextlib import asynccontextmanager
+import redis.asyncio as redis
 
 # Import models from the new models.py file
 from models import Stock, StockDetail, HistoricalDataPoint, ImagePredictionResponse
@@ -32,17 +34,31 @@ else:
     model = genai.GenerativeModel('gemini-pro-vision')
 # ------------------------------------
 
-# In-memory cache for stock data
+# In-memory cache for stock data (will be used as a fallback)
 stock_data_cache: Dict[str, any] = {
     "data": [],
     "last_updated": None,
 }
 
-from contextlib import asynccontextmanager
-
+# Redis cache setup
+redis_pool = None
+REDIS_URL = os.environ.get("REDIS_URL")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global redis_pool
+    if REDIS_URL:
+        print("INFO: Connecting to Redis...")
+        try:
+            redis_pool = redis.from_url(REDIS_URL, decode_responses=True)
+            await redis_pool.ping()
+            print("INFO: Redis connection successful.")
+        except Exception as e:
+            print(f"ERROR: Failed to connect to Redis: {e}")
+            redis_pool = None
+    else:
+        print("WARN: REDIS_URL not set. Using in-memory cache. This is not suitable for production with multiple workers.")
+
     # Startup logic
     print("INFO: Triggering initial stock data fetch...")
     asyncio.create_task(update_all_stocks_job())
@@ -53,10 +69,11 @@ async def lifespan(app: FastAPI):
     
     yield
     
+    if redis_pool:
+        await redis_pool.close()
     # Shutdown logic
     scheduler.shutdown()
     print("INFO: APScheduler shut down.")
-
 
 app = FastAPI(lifespan=lifespan)
 
@@ -100,14 +117,34 @@ class ConnectionManager:
 manager = ConnectionManager()
 scheduler = AsyncIOScheduler()
 
+async def get_stock_cache() -> List[Dict]:
+    if redis_pool:
+        try:
+            cached_data = await redis_pool.get("stock_data_cache")
+            if cached_data:
+                return json.loads(cached_data)
+        except Exception as e:
+            print(f"ERROR: Failed to get data from Redis: {e}")
+    # Fallback to in-memory cache
+    return stock_data_cache.get("data", [])
+
+async def set_stock_cache(data: List[Stock]):
+    if redis_pool:
+        try:
+            await redis_pool.set("stock_data_cache", json.dumps([s.model_dump() for s in data]), ex=3600) # Cache for 1 hour
+        except Exception as e:
+            print(f"ERROR: Failed to set data in Redis: {e}")
+    # Also update in-memory cache as a fallback
+    stock_data_cache["data"] = [s.model_dump() for s in data]
+    stock_data_cache["last_updated"] = datetime.now(timezone.utc)
+
 async def update_all_stocks_job():
     """
-    Background job to fetch stock data for all symbols and update the in-memory cache.
-    Fetches data in batches to avoid overwhelming the yfinance API.
+    Background job to fetch stock data for all symbols and update the cache.
     """
     print("INFO: Running scheduled stock data update...")
     all_symbols = list(STOCK_NAMES.keys())
-    batch_size = 50  # Process 50 stocks at a time
+    batch_size = 50
     processed_stocks_map = {}
 
     for i in range(0, len(all_symbols), batch_size):
@@ -118,18 +155,16 @@ async def update_all_stocks_job():
             batch_processed_stocks = await get_multiple_daily_prices(batch_symbols_map)
             if batch_processed_stocks:
                 processed_stocks_map.update(batch_processed_stocks)
-            await asyncio.sleep(5)  # Add a delay between batches to be nice to the API
+            await asyncio.sleep(5)
         except Exception as e:
             print(f"ERROR: An error occurred in batch {i//batch_size + 1}: {e}")
 
     if processed_stocks_map:
-        # Update cache
-        stock_data_cache["data"] = list(processed_stocks_map.values())
-        stock_data_cache["last_updated"] = datetime.now(timezone.utc)
+        stock_list = list(processed_stocks_map.values())
+        await set_stock_cache(stock_list)
         
-        # Broadcast updates to connected WebSocket clients
-        await manager.broadcast(json.dumps([stock.model_dump() for stock in stock_data_cache["data"]]))
-        print(f"INFO: Cache updated and broadcasted for {len(stock_data_cache['data'])} stocks.")
+        await manager.broadcast(json.dumps([stock.model_dump() for stock in stock_list]))
+        print(f"INFO: Cache updated and broadcasted for {len(stock_list)} stocks.")
     else:
         print("INFO: No stock data returned from processing job.")
 
@@ -531,15 +566,17 @@ def health_check():
 @app.get("/api/top-stocks", response_model=List[Stock])
 async def get_top_stocks(min_price: Optional[float] = None, max_price: Optional[float] = None):
     """
-    Gets the top 10 stocks from the in-memory cache, with optional price filtering.
+    Gets the top 10 stocks from the cache, with optional price filtering.
     """
-    if not stock_data_cache["data"]:
-        # If cache is empty, return an empty list to prevent timeouts on first load.
+    cached_stocks_data = await get_stock_cache()
+    if not cached_stocks_data:
         print("WARN: Stock cache is empty. Returning empty list for top-10 request.")
         return []
 
-    # Filter stocks based on the price range from the cache
-    filtered_stocks = stock_data_cache["data"]
+    cached_stocks = [Stock(**s) for s in cached_stocks_data]
+
+    # Filter stocks based on the price range
+    filtered_stocks = cached_stocks
     if min_price is not None:
         filtered_stocks = [s for s in filtered_stocks if s.price >= min_price]
     if max_price is not None:
@@ -547,31 +584,30 @@ async def get_top_stocks(min_price: Optional[float] = None, max_price: Optional[
 
     # Sort and return the top 10
     prediction_order = {"Strong Buy": 5, "Buy": 4, "Hold": 3, "Sell": 2, "Strong Sell": 1}
-    # Sort by prediction score (descending), then by price (descending) as a tie-breaker
     filtered_stocks.sort(key=lambda x: (prediction_order.get(x.prediction, 0), x.price), reverse=True)
     
     return filtered_stocks[:10]
 
 @app.get("/api/search-stocks", response_model=List[Stock])
-def search_stocks(query: str):
+async def search_stocks(query: str):
     """
-    Searches for stocks in the in-memory cache based on a query string.
+    Searches for stocks in the cache based on a query string.
     """
-    if not stock_data_cache["data"]:
+    cached_stocks_data = await get_stock_cache()
+    if not cached_stocks_data:
         print("WARN: Stock cache is empty. Returning empty list for search request.")
         return []
 
+    cached_stocks = [Stock(**s) for s in cached_stocks_data]
+    
     search_results = []
-    # The cache contains Stock objects, not dicts
-    for stock in stock_data_cache["data"]:
-        # Calculate similarity score
+    for stock in cached_stocks:
         score = fuzz.token_set_ratio(query.lower(), stock.name.lower())
         starts_with = stock.name.lower().startswith(query.lower()) or stock.symbol.lower().startswith(query.lower())
         
-        if starts_with or score > 75: # Adjust threshold as needed
+        if starts_with or score > 75:
             search_results.append((stock, starts_with, score))
             
-    # Sort results: starts_with first, then by score
     search_results.sort(key=lambda x: (x[1], x[2]), reverse=True)
     return [stock for stock, _, _ in search_results]
 
@@ -581,18 +617,18 @@ async def get_stock_detail(symbol: str):
     print(f"Fetching stock detail for symbol: {symbol}")
     yf_symbol = symbol.upper()
 
-    # Find the base stock data from the cache
-    base_stock_data = next((s for s in stock_data_cache["data"] if s.symbol == yf_symbol), None)
+    cached_stocks_data = await get_stock_cache()
+    base_stock_data_dict = next((s for s in cached_stocks_data if s['symbol'] == yf_symbol), None)
 
-    if not base_stock_data:
+    if not base_stock_data_dict:
         raise HTTPException(status_code=404, detail=f"Stock symbol {symbol} not found in cache.")
 
-    # Fetch the live historical data
+    base_stock_data = Stock(**base_stock_data_dict)
+
     historical_df = await get_live_stock_detail_data(yf_symbol)
     if historical_df is None:
         raise HTTPException(status_code=404, detail=f"Could not fetch live historical data for {symbol}.")
 
-    # Convert dataframe to list of HistoricalDataPoint models
     historical_data_list = [
         HistoricalDataPoint(
             date=index.strftime('%Y-%m-%d'),
@@ -618,7 +654,6 @@ async def get_stock_detail(symbol: str):
         for index, row in historical_df.iterrows()
     ]
 
-    # Combine cached data and live historical data for the response
     response_data = StockDetail(
         **base_stock_data.model_dump(),
         historical_data=historical_data_list,
@@ -633,7 +668,6 @@ async def predict_from_image(file: UploadFile = File(...)):
         image_data = await file.read()
         image = Image.open(io.BytesIO(image_data))
 
-        # Perform OCR to extract text from the image
         try:
             extracted_text = pytesseract.image_to_string(image)
             print(f"OCR Extracted Text: {extracted_text}")
@@ -641,10 +675,9 @@ async def predict_from_image(file: UploadFile = File(...)):
             extracted_text = ""
             print(f"OCR failed: {e}")
 
-        if not model: # Check if model was initialized
+        if not model:
             raise HTTPException(status_code=500, detail="Gemini model is not configured. Please set GOOGLE_API_KEY.")
 
-        # Use Gemini to analyze the image with more specific instructions
         prompt = (
             "Analyze the attached stock chart image. "
             "Identify the stock symbol, and based on the technical patterns, "
@@ -652,7 +685,7 @@ async def predict_from_image(file: UploadFile = File(...)):
             "Specifically, determine a suggested 'entry_price' and 'exit_price' for a trade. "
             "If you can identify any numerical values from the chart (e.g., current price, axis labels), "
             "consider them in your analysis. Here is some text extracted from the image by OCR: "
-            f'"{extracted_text}". ' 
+            f'\'{extracted_text}\'. ' 
             "Respond with only a JSON object containing four keys: "
             "'prediction', which should be either 'Long' or 'Short'; "
             "'entry_price', which should be a float representing the suggested entry price; "
@@ -663,7 +696,6 @@ async def predict_from_image(file: UploadFile = File(...)):
         )
         response = model.generate_content([prompt, image])
         
-        # Clean up the response to get a valid JSON
         cleaned_text = response.text.strip().replace('```json', '').replace('```', '').strip()
         print(f"Cleaned text: {cleaned_text}")
         
