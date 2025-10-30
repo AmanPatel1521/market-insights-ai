@@ -38,7 +38,27 @@ stock_data_cache: Dict[str, any] = {
     "last_updated": None,
 }
 
-app = FastAPI()
+from contextlib import asynccontextmanager
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup logic
+    print("INFO: Triggering initial stock data fetch...")
+    asyncio.create_task(update_all_stocks_job())
+    
+    scheduler.add_job(update_all_stocks_job, 'interval', minutes=15)
+    scheduler.start()
+    print("INFO: APScheduler started. Stock data updates scheduled.")
+    
+    yield
+    
+    # Shutdown logic
+    scheduler.shutdown()
+    print("INFO: APScheduler shut down.")
+
+
+app = FastAPI(lifespan=lifespan)
 
 # CORS Middleware
 origins = [
@@ -120,21 +140,6 @@ async def websocket_endpoint(websocket: WebSocket):
             await websocket.receive_text()
     except WebSocketDisconnect:
         manager.disconnect(websocket)
-
-@app.on_event("startup")
-async def on_startup():
-    # Immediately run the job on startup to populate the cache
-    print("INFO: Triggering initial stock data fetch...")
-    asyncio.create_task(update_all_stocks_job())
-    
-    scheduler.add_job(update_all_stocks_job, 'interval', minutes=15) # Schedule to run every 15 minutes
-    scheduler.start()
-    print("INFO: APScheduler started. Stock data updates scheduled.")
-
-@app.on_event("shutdown")
-def on_shutdown():
-    scheduler.shutdown()
-    print("INFO: APScheduler shut down.")
 
 # Stock names dictionary remains the same
 STOCK_NAMES: Dict[str, str] = {
