@@ -44,11 +44,24 @@ export default function HomePage() {
 
     fetchStocks();
 
-    const wsUrl = process.env.NEXT_PUBLIC_API_URL ? process.env.NEXT_PUBLIC_API_URL.replace(/^http/, 'ws') + '/ws/stock-updates' : '';
+    const getWebSocketUrl = () => {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+      if (!apiUrl) {
+        console.error("NEXT_PUBLIC_API_URL is not defined");
+        return '';
+      }
+      // Create a URL object to easily parse the protocol and hostname
+      const url = new URL(apiUrl);
+      const protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${protocol}//${url.host}/ws/stock-updates`;
+    };
+
+    const wsUrl = getWebSocketUrl();
     if (!wsUrl) {
-      console.error("WebSocket URL is not defined");
+      console.error("WebSocket URL could not be constructed");
       return;
     }
+
     const ws = new WebSocket(wsUrl);
 
     ws.onmessage = (event) => {
