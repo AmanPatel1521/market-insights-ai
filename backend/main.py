@@ -46,18 +46,18 @@ REDIS_URL = os.environ.get("REDIS_URL")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # global redis_pool
-    # if REDIS_URL:
-    #     print("INFO: Connecting to Redis...")
-    #     try:
-    #         redis_pool = redis.from_url(REDIS_URL, decode_responses=True)
-    #         await redis_pool.ping()
-    #         print("INFO: Redis connection successful.")
-    #     except Exception as e:
-    #         print(f"ERROR: Failed to connect to Redis: {e}")
-    #         redis_pool = None
-    # else:
-    #     print("WARN: REDIS_URL not set. Using in-memory cache. This is not suitable for production with multiple workers.")
+    global redis_pool
+    if REDIS_URL:
+        print("INFO: Connecting to Redis...")
+        try:
+            redis_pool = redis.from_url(REDIS_URL, decode_responses=True)
+            await redis_pool.ping()
+            print("INFO: Redis connection successful.")
+        except Exception as e:
+            print(f"ERROR: Failed to connect to Redis: {e}")
+            redis_pool = None
+    else:
+        print("WARN: REDIS_URL not set. Using in-memory cache. This is not suitable for production with multiple workers.")
 
     # # Startup logic
     # print("INFO: Triggering initial stock data fetch...")
