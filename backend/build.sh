@@ -3,7 +3,7 @@
 set -o errexit
 
 #Install dependencies
-pip install -r backend/requirement.txt
+pip install -r requirement.txt
 
 #Install Tesseract OCT
 apt-get update
