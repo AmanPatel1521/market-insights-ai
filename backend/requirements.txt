@@ -16,4 +16,4 @@ holidays
 thefuzz
 websockets
 gunicorn
-redis
+redis==5.0.1

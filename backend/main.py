@@ -51,16 +51,7 @@ async def lifespan(app: FastAPI):
     if REDIS_URL:
         print("INFO: Connecting to Redis...")
         try:
-            # Create a custom SSL context to disable certificate verification (for debugging)
-            ssl_context = ssl.create_default_context()
-            ssl_context.check_hostname = False
-            ssl_context.verify_mode = ssl.CERT_NONE
-
-            redis_pool = redis.from_url(
-                REDIS_URL,
-                decode_responses=True,
-                ssl_context=ssl_context
-            )
+            redis_pool = redis.from_url(REDIS_URL, decode_responses=True)
             await redis_pool.ping()
             print("INFO: Redis connection successful.")
         except Exception as e:
