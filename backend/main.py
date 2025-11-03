@@ -50,7 +50,7 @@ async def lifespan(app: FastAPI):
     if REDIS_URL:
         print("INFO: Connecting to Redis...")
         try:
-            redis_pool = redis.from_url(REDIS_URL, decode_responses=True)
+            redis_pool = redis.from_url(REDIS_URL, decode_responses=True, ssl_cert_reqs=None)
             await redis_pool.ping()
             print("INFO: Redis connection successful.")
         except Exception as e:
