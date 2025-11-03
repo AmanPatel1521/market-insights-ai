@@ -46,34 +46,34 @@ REDIS_URL = os.environ.get("REDIS_URL")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global redis_pool
-    if REDIS_URL:
-        print("INFO: Connecting to Redis...")
-        try:
-            redis_pool = redis.from_url(REDIS_URL, decode_responses=True)
-            await redis_pool.ping()
-            print("INFO: Redis connection successful.")
-        except Exception as e:
-            print(f"ERROR: Failed to connect to Redis: {e}")
-            redis_pool = None
-    else:
-        print("WARN: REDIS_URL not set. Using in-memory cache. This is not suitable for production with multiple workers.")
+    # global redis_pool
+    # if REDIS_URL:
+    #     print("INFO: Connecting to Redis...")
+    #     try:
+    #         redis_pool = redis.from_url(REDIS_URL, decode_responses=True)
+    #         await redis_pool.ping()
+    #         print("INFO: Redis connection successful.")
+    #     except Exception as e:
+    #         print(f"ERROR: Failed to connect to Redis: {e}")
+    #         redis_pool = None
+    # else:
+    #     print("WARN: REDIS_URL not set. Using in-memory cache. This is not suitable for production with multiple workers.")
 
-    # Startup logic
-    print("INFO: Triggering initial stock data fetch...")
-    asyncio.create_task(update_all_stocks_job())
+    # # Startup logic
+    # print("INFO: Triggering initial stock data fetch...")
+    # asyncio.create_task(update_all_stocks_job())
     
-    scheduler.add_job(update_all_stocks_job, 'interval', minutes=15)
-    scheduler.start()
-    print("INFO: APScheduler started. Stock data updates scheduled.")
+    # scheduler.add_job(update_all_stocks_job, 'interval', minutes=15)
+    # scheduler.start()
+    # print("INFO: APScheduler started. Stock data updates scheduled.")
     
     yield
     
-    if redis_pool:
-        await redis_pool.close()
-    # Shutdown logic
-    scheduler.shutdown()
-    print("INFO: APScheduler shut down.")
+    # if redis_pool:
+    #     await redis_pool.close()
+    # # Shutdown logic
+    # scheduler.shutdown()
+    # print("INFO: APScheduler shut down.")
 
 app = FastAPI(lifespan=lifespan)
 
