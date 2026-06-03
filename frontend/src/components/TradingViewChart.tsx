@@ -1,6 +1,6 @@
 'use client';
 
-import { createChart, ColorType, Time } from 'lightweight-charts';
+import { createChart, ColorType, Time, SeriesMarker } from 'lightweight-charts';
 import { useEffect, useRef } from 'react';
 
 interface ChartData {
@@ -16,8 +16,17 @@ interface CandlestickData {
   close: number;
 }
 
+export interface ChartMarker {
+  time: Time;
+  position: 'aboveBar' | 'belowBar' | 'inBar';
+  color: string;
+  shape: 'arrowUp' | 'arrowDown' | 'circle' | 'square';
+  text?: string;
+}
+
 interface TradingViewChartProps {
   data: CandlestickData[];
+  markers?: ChartMarker[];
   rsiData?: ChartData[];
   macdData?: ChartData[];
   macdSignalData?: ChartData[];
@@ -55,11 +64,13 @@ interface TradingViewChartProps {
     areaTopColor?: string;
     areaBottomColor?: string;
   };
+  height?: number;
 }
 
 export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
   const {
     data,
+    markers,
     rsiData,
     macdData,
     macdSignalData,
@@ -81,151 +92,124 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
     ichimokuConversionLineData,
     visibleIndicators,
     colors: {
-      backgroundColor = 'white',
-      lineColor = '#2962FF',
-      textColor = 'black',
-      areaTopColor = '#2962FF',
-      areaBottomColor = 'rgba(41, 98, 255, 0.28)',
+      backgroundColor = '#0D1526',
+      textColor = '#64748B',
     } = {},
+    height = 420,
   } = props;
 
   const chartContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!chartContainerRef.current || !data.length) return;
+
+    const container = chartContainerRef.current;
+
+    const chart = createChart(container, {
+      layout: {
+        background: { type: ColorType.Solid, color: backgroundColor },
+        textColor,
+      },
+      width: container.clientWidth,
+      height,
+      grid: {
+        vertLines: { color: 'rgba(59, 130, 246, 0.06)' },
+        horzLines: { color: 'rgba(59, 130, 246, 0.06)' },
+      },
+      crosshair: {
+        vertLine: { color: 'rgba(59, 130, 246, 0.5)', width: 1, style: 1 },
+        horzLine: { color: 'rgba(59, 130, 246, 0.5)', width: 1, style: 1 },
+      },
+      timeScale: {
+        borderColor: 'rgba(59, 130, 246, 0.1)',
+        timeVisible: true,
+      },
+      rightPriceScale: {
+        borderColor: 'rgba(59, 130, 246, 0.1)',
+      },
+    });
+    chart.timeScale().fitContent();
+
     const handleResize = () => {
       if (chartContainerRef.current) {
         chart.applyOptions({ width: chartContainerRef.current.clientWidth });
       }
     };
 
-    if (!chartContainerRef.current) {
-      return; // Return early if ref is not attached
-    }
-
-    const chart = createChart(chartContainerRef.current, {
-      layout: {
-        background: { type: ColorType.Solid, color: backgroundColor },
-        textColor,
-      },
-      width: chartContainerRef.current.clientWidth,
-      height: 400,
-    });
-    chart.timeScale().fitContent();
-
     const candlestickSeries = chart.addCandlestickSeries({
-      upColor: '#26a69a',
-      downColor: '#ef5350',
-      borderDownColor: '#ef5350',
-      borderUpColor: '#26a69a',
-      wickDownColor: '#ef5350',
-      wickUpColor: '#26a69a',
+      upColor: '#10B981',
+      downColor: '#EF4444',
+      borderDownColor: '#EF4444',
+      borderUpColor: '#10B981',
+      wickDownColor: '#EF4444',
+      wickUpColor: '#10B981',
     });
     candlestickSeries.setData(data);
 
-    if (visibleIndicators.rsi) {
-      const rsiSeries = chart.addLineSeries({ color: '#FFC107', lineWidth: 2 });
-      if (rsiData) {
-        rsiSeries.setData(rsiData);
-      }
+    // BUY/SELL AI signal markers
+    if (markers && markers.length > 0) {
+      const sorted = [...markers].sort((a, b) => {
+        const ta = typeof a.time === 'string' ? a.time : String(a.time);
+        const tb = typeof b.time === 'string' ? b.time : String(b.time);
+        return ta.localeCompare(tb);
+      });
+      candlestickSeries.setMarkers(sorted as SeriesMarker<Time>[]);
     }
-    if (visibleIndicators.macd) {
-      const macdSeries = chart.addLineSeries({ color: '#2196F3', lineWidth: 2 });
-      if (macdData) {
-        macdSeries.setData(macdData);
-      }
-      const macdSignalSeries = chart.addLineSeries({ color: '#F44336', lineWidth: 2 });
-      if (macdSignalData) {
-        macdSignalSeries.setData(macdSignalData);
-      }
-    }
+
+    // Moving averages always visible in dashboard mode
     if (visibleIndicators.sma) {
-      const sma20Series = chart.addLineSeries({ color: '#E91E63', lineWidth: 2 });
-      if (sma20Data) {
-        sma20Series.setData(sma20Data);
+      if (sma20Data?.length) {
+        chart.addLineSeries({ color: '#A855F7', lineWidth: 1, title: 'SMA20' }).setData(sma20Data);
       }
-      const sma50Series = chart.addLineSeries({ color: '#9C27B0', lineWidth: 2 });
-      if (sma50Data) {
-        sma50Series.setData(sma50Data);
+      if (sma50Data?.length) {
+        chart.addLineSeries({ color: '#3B82F6', lineWidth: 1, title: 'SMA50' }).setData(sma50Data);
       }
-      const sma200Series = chart.addLineSeries({ color: '#673AB7', lineWidth: 2 });
-      if (sma200Data) {
-        sma200Series.setData(sma200Data);
+      if (sma200Data?.length) {
+        chart.addLineSeries({ color: '#F59E0B', lineWidth: 1, title: 'SMA200' }).setData(sma200Data);
       }
     }
     if (visibleIndicators.ema) {
-      const ema12Series = chart.addLineSeries({ color: '#4CAF50', lineWidth: 2 });
-      if (ema12Data) {
-        ema12Series.setData(ema12Data);
-      }
-      const ema26Series = chart.addLineSeries({ color: '#FF9800', lineWidth: 2 });
-      if (ema26Data) {
-        ema26Series.setData(ema26Data);
-      }
+      if (ema12Data?.length) chart.addLineSeries({ color: '#4CAF50', lineWidth: 1 }).setData(ema12Data);
+      if (ema26Data?.length) chart.addLineSeries({ color: '#FF9800', lineWidth: 1 }).setData(ema26Data);
+    }
+    if (visibleIndicators.rsi) {
+      if (rsiData?.length) chart.addLineSeries({ color: '#FFC107', lineWidth: 2 }).setData(rsiData);
+    }
+    if (visibleIndicators.macd) {
+      if (macdData?.length) chart.addLineSeries({ color: '#2196F3', lineWidth: 2 }).setData(macdData);
+      if (macdSignalData?.length) chart.addLineSeries({ color: '#F44336', lineWidth: 2 }).setData(macdSignalData);
     }
     if (visibleIndicators.bb) {
-      const bbUpperSeries = chart.addLineSeries({ color: '#00BCD4', lineWidth: 2 });
-      if (bbUpperData) {
-        bbUpperSeries.setData(bbUpperData);
-      }
-      const bbMiddleSeries = chart.addLineSeries({ color: '#009688', lineWidth: 2 });
-      if (bbMiddleData) {
-        bbMiddleSeries.setData(bbMiddleData);
-      }
-      const bbLowerSeries = chart.addLineSeries({ color: '#00BCD4', lineWidth: 2 });
-      if (bbLowerData) {
-        bbLowerSeries.setData(bbLowerData);
-      }
+      if (bbUpperData?.length) chart.addLineSeries({ color: 'rgba(0,188,212,0.6)', lineWidth: 1 }).setData(bbUpperData);
+      if (bbMiddleData?.length) chart.addLineSeries({ color: 'rgba(0,150,136,0.6)', lineWidth: 1 }).setData(bbMiddleData);
+      if (bbLowerData?.length) chart.addLineSeries({ color: 'rgba(0,188,212,0.6)', lineWidth: 1 }).setData(bbLowerData);
     }
     if (visibleIndicators.stoch) {
-      const stochKSeries = chart.addLineSeries({ color: '#CDDC39', lineWidth: 2 });
-      if (stochKData) {
-        stochKSeries.setData(stochKData);
-      }
-      const stochDSeries = chart.addLineSeries({ color: '#FFEB3B', lineWidth: 2 });
-      if (stochDData) {
-        stochDSeries.setData(stochDData);
-      }
+      if (stochKData?.length) chart.addLineSeries({ color: '#CDDC39', lineWidth: 2 }).setData(stochKData);
+      if (stochDData?.length) chart.addLineSeries({ color: '#FFEB3B', lineWidth: 2 }).setData(stochDData);
     }
     if (visibleIndicators.adx) {
-      const adxSeries = chart.addLineSeries({ color: '#795548', lineWidth: 2 });
-      if (adxData) {
-        adxSeries.setData(adxData);
-      }
+      if (adxData?.length) chart.addLineSeries({ color: '#795548', lineWidth: 2 }).setData(adxData);
     }
     if (visibleIndicators.cci) {
-      const cciSeries = chart.addLineSeries({ color: '#9E9E9E', lineWidth: 2 });
-      if (cciData) {
-        cciSeries.setData(cciData);
-      }
+      if (cciData?.length) chart.addLineSeries({ color: '#9E9E9E', lineWidth: 2 }).setData(cciData);
     }
     if (visibleIndicators.ichimoku) {
-      const ichimokuASeries = chart.addLineSeries({ color: '#607D8B', lineWidth: 2 });
-      if (ichimokuAData) {
-        ichimokuASeries.setData(ichimokuAData);
-      }
-      const ichimokuBSeries = chart.addLineSeries({ color: '#000000', lineWidth: 2 });
-      if (ichimokuBData) {
-        ichimokuBSeries.setData(ichimokuBData);
-      }
-      const ichimokuBaseLineSeries = chart.addLineSeries({ color: '#F44336', lineWidth: 2 });
-      if (ichimokuBaseLineData) {
-        ichimokuBaseLineSeries.setData(ichimokuBaseLineData);
-      }
-      const ichimokuConversionLineSeries = chart.addLineSeries({ color: '#2196F3', lineWidth: 2 });
-      if (ichimokuConversionLineData) {
-        ichimokuConversionLineSeries.setData(ichimokuConversionLineData);
-      }
+      if (ichimokuAData?.length) chart.addLineSeries({ color: '#607D8B', lineWidth: 1 }).setData(ichimokuAData);
+      if (ichimokuBData?.length) chart.addLineSeries({ color: '#546E7A', lineWidth: 1 }).setData(ichimokuBData);
+      if (ichimokuBaseLineData?.length) chart.addLineSeries({ color: '#F44336', lineWidth: 1 }).setData(ichimokuBaseLineData);
+      if (ichimokuConversionLineData?.length) chart.addLineSeries({ color: '#2196F3', lineWidth: 1 }).setData(ichimokuConversionLineData);
     }
 
-    window.addEventListener('resize', handleResize);
+    const resizeObserver = new ResizeObserver(() => handleResize());
+    resizeObserver.observe(container);
 
     return () => {
-      window.removeEventListener('resize', handleResize);
+      resizeObserver.disconnect();
       chart.remove();
     };
-  }, [data, visibleIndicators, props.colors]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, markers, visibleIndicators, props.colors, height]);
 
-  return (
-    <div ref={chartContainerRef} />
-  );
+  return <div ref={chartContainerRef} style={{ width: '100%' }} />;
 };

@@ -6,17 +6,13 @@ class Stock(BaseModel):
     symbol: str
     name: str
     price: float
-    change: float
+    change: float            # raw float; format as % only in the UI layer
     prediction: str
     predicted_price: Optional[float] = None
     predicted_date: Optional[str] = None
-
-    def model_dump(self, **kwargs):
-        data = super().model_dump(**kwargs)
-        data['change'] = f"{self.change:.2f}%"
-        data['predicted_price'] = self.predicted_price
-        data['predicted_date'] = self.predicted_date
-        return data
+    predicted_change_pct: Optional[float] = None
+    news_sentiment: Optional[float] = None
+    news_matches: Optional[int] = None
 
 class HistoricalDataPoint(BaseModel):
     date: str
@@ -38,6 +34,13 @@ class HistoricalDataPoint(BaseModel):
     stoch_k: Optional[float] = None
     stoch_d: Optional[float] = None
     sma200: Optional[float] = None
+    # Indicators computed in data_processing.py (missing from original model)
+    adx: Optional[float] = None
+    cci: Optional[float] = None
+    ichimoku_a: Optional[float] = None
+    ichimoku_b: Optional[float] = None
+    ichimoku_base_line: Optional[float] = None
+    ichimoku_conversion_line: Optional[float] = None
 
 class StockDetail(Stock):
     historical_data: List[HistoricalDataPoint]

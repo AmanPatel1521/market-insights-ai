@@ -5,8 +5,14 @@ from typing import Tuple, Optional
 from sklearn.ensemble import RandomForestRegressor
 import holidays
 
+STRONG_SIGNAL_PCT = 3.0
+ACTIONABLE_SIGNAL_PCT = 1.25
+TECHNICAL_STRONG_CONFIRMATION = 1.5
+
 def get_next_business_day(date):
-    india_holidays = holidays.country_holidays('IN', subdiv='WB')  # West Bengal for NSE/BSE
+    # Using national IN holiday calendar; NSE/BSE are in Mumbai (Maharashtra)
+    # Overlay with exchange-specific closures if needed
+    india_holidays = holidays.country_holidays('IN', subdiv='MH')  # Maharashtra
     next_day = date + pd.Timedelta(days=1)
     while next_day.weekday() >= 5 or next_day in india_holidays:
         next_day += pd.Timedelta(days=1)
@@ -161,14 +167,15 @@ def process_stock_data(df: pd.DataFrame, predict_price_enabled: bool = True) -> 
     else:
         score -= 1.5
 
-    # Prediction
-    if score >= 3:
+    # Technical-only fallback. Price model output below can override this, but
+    # these wider bands avoid strong labels when indicators are merely mixed.
+    if score >= 5:
         prediction = "Strong Buy"
-    elif score >= 1:
+    elif score >= 2:
         prediction = "Buy"
-    elif score > -1:
+    elif score > -2:
         prediction = "Hold"
-    elif score > -3:
+    elif score > -5:
         prediction = "Sell"
     else:
         prediction = "Strong Sell"
@@ -176,16 +183,20 @@ def process_stock_data(df: pd.DataFrame, predict_price_enabled: bool = True) -> 
     if predict_price_enabled:
         predicted_price, predicted_date = predict_price(df)
 
-        # Adjust prediction based on predicted price
-        if predicted_price is not None and latest_close is not None and latest_close != 0:
+        # Adjust prediction based on predicted percentage move, not rupee value.
+        # A high-priced stock moving ₹1 is noise; a low-priced stock moving the
+        # same rupee amount can still be meaningful if the percentage is large.
+        if predicted_price is None or latest_close is None or latest_close == 0:
+            prediction = "Hold"
+        else:
             price_change_percentage = ((predicted_price - latest_close) / latest_close) * 100
-            if price_change_percentage > 1:
+            if price_change_percentage >= STRONG_SIGNAL_PCT and score >= TECHNICAL_STRONG_CONFIRMATION:
                 prediction = "Strong Buy"
-            elif price_change_percentage > 0.2:
+            elif price_change_percentage >= ACTIONABLE_SIGNAL_PCT and score >= 0:
                 prediction = "Buy"
-            elif price_change_percentage < -1:
+            elif price_change_percentage <= -STRONG_SIGNAL_PCT and score <= -TECHNICAL_STRONG_CONFIRMATION:
                 prediction = "Strong Sell"
-            elif price_change_percentage < -0.2:
+            elif price_change_percentage <= -ACTIONABLE_SIGNAL_PCT and score <= 0:
                 prediction = "Sell"
             else:
                 prediction = "Hold"

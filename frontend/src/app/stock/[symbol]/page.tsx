@@ -1,12 +1,15 @@
 import { Suspense } from 'react';
+import type { Metadata } from 'next';
 import StockDetailClientWrapper from './StockDetailClientWrapper';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
 
 async function getStockDetail(symbol: string) {
   try {
-    const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/stock/${symbol}`, { cache: 'no-store' });
-    if (!res.ok) {
-      throw new Error(`HTTP error! status: ${res.status}`);
-    }
+    const res = await fetch(`${API_URL}/api/stock/${symbol}`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
     return await res.json();
   } catch (error) {
     console.error(`Could not fetch stock detail for ${symbol}:`, error);
@@ -14,14 +17,55 @@ async function getStockDetail(symbol: string) {
   }
 }
 
+export async function generateMetadata(props: { params: Promise<{ symbol: string }> }): Promise<Metadata> {
+  const { symbol } = await props.params;
+  const clean = symbol.replace('.NS', '').replace('.BO', '');
+  return {
+    title: `${clean} — Stock Analysis`,
+    description: `AI-powered technical analysis and price prediction for ${clean}`,
+  };
+}
+
+function LoadingFallback() {
+  return (
+    <div
+      style={{
+        minHeight: '100vh',
+        background: '#080C14',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: '#3B82F6',
+        fontFamily: "'Inter', sans-serif",
+      }}
+    >
+      <div style={{ textAlign: 'center' }}>
+        <div
+          style={{
+            width: 48,
+            height: 48,
+            border: '3px solid rgba(59, 130, 246, 0.15)',
+            borderTopColor: '#3B82F6',
+            borderRadius: '50%',
+            animation: 'spin 1s linear infinite',
+            margin: '0 auto 16px',
+          }}
+        />
+        <p style={{ color: '#475569', fontSize: '0.875rem' }}>Loading stock data…</p>
+        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+      </div>
+    </div>
+  );
+}
+
 export default async function StockDetailPage(props: {
-  params: Promise<{ symbol: string }>
+  params: Promise<{ symbol: string }>;
 }) {
   const { symbol } = await props.params;
   const stock = await getStockDetail(symbol);
 
   return (
-    <Suspense fallback={<div>Loading...</div>}>
+    <Suspense fallback={<LoadingFallback />}>
       <StockDetailClientWrapper stock={stock} />
     </Suspense>
   );
