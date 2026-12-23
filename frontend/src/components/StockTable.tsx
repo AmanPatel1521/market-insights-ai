@@ -25,18 +25,8 @@ import RemoveIcon from "@mui/icons-material/Remove";
 import ArrowDropUpIcon from "@mui/icons-material/ArrowDropUp";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import { useRouter } from "next/navigation";
-import { useState, useEffect, useMemo } from "react";
-import { useStockWS } from "@/contexts/StockWSContext";
-
-interface Stock {
-  symbol: string;
-  name: string;
-  price: number;
-  change: number;
-  prediction: string;
-  predicted_price?: number;
-  predicted_date?: string;
-}
+import { useState, useMemo } from "react";
+import { displaySymbol, formatMarketPrice, marketLabel, MarketStock as Stock } from "@/lib/marketSymbols";
 
 interface StockTableProps {
   initialStocks: Stock[];
@@ -115,7 +105,7 @@ function ChangeCell({ price, change }: { price: number; change: number }) {
             color: isUp ? "#10B981" : "#EF4444",
           }}
         >
-          {Math.abs(pct).toFixed(2)}%
+          {pct > 0 ? '+' : ''}{pct.toFixed(2)}%
         </Typography>
       </Box>
     </Box>
@@ -141,30 +131,17 @@ function SkeletonRows({ count }: { count: number }) {
 
 export default function StockTable({ initialStocks, loading }: StockTableProps) {
   const router = useRouter();
-  const [stocks, setStocks] = useState<Stock[]>(initialStocks);
+  const stocks = initialStocks;
   const [sort, setSort] = useState("prediction");
 
-  useEffect(() => { setStocks(initialStocks); }, [initialStocks]);
-
-  // ── Use shared WS context (no local WebSocket opened here) ──
-  const { lastMessage } = useStockWS();
-  useEffect(() => {
-    if (!lastMessage) return;
-    const updatedStocks: Stock[] = JSON.parse(lastMessage.data);
-    setStocks((prev) => {
-      const map = new Map(prev.map(s => [s.symbol, s]));
-      updatedStocks.forEach(s => map.set(s.symbol, s));
-      return Array.from(map.values());
-    });
-  }, [lastMessage]);
-
   const handleSortChange = (e: SelectChangeEvent) => setSort(e.target.value);
-  const handleRowClick = (symbol: string) => router.push(`/stock/${symbol}`);
+  const handleRowClick = (symbol: string) => router.push(`/stock/${encodeURIComponent(symbol)}?from=markets`);
+  const dailyReturn = (s: Stock) => s.price > s.change ? s.change / (s.price - s.change) : 0;
 
   const sortedStocks = useMemo(() => [...stocks].sort((a, b) => {
     if (sort === "prediction") return (PREDICTION_ORDER[b.prediction] ?? 0) - (PREDICTION_ORDER[a.prediction] ?? 0);
-    if (sort === "change_desc") return b.change - a.change;
-    if (sort === "change_asc") return a.change - b.change;
+    if (sort === "change_desc") return dailyReturn(b) - dailyReturn(a);
+    if (sort === "change_asc") return dailyReturn(a) - dailyReturn(b);
     if (sort === "price_desc") return b.price - a.price;
     if (sort === "price_asc") return a.price - b.price;
     if (sort === "symbol_asc") return a.symbol.localeCompare(b.symbol);
@@ -186,8 +163,8 @@ export default function StockTable({ initialStocks, loading }: StockTableProps) 
         }}
       >
         <FormControl size="small" sx={{ minWidth: 180 }}>
-          <InputLabel>Sort by</InputLabel>
-          <Select value={sort} label="Sort by" onChange={handleSortChange}>
+          <InputLabel id="sort-label">Sort by</InputLabel>
+          <Select value={sort} labelId="sort-label" label="Sort by" onChange={handleSortChange}>
             <MenuItem value="prediction">Signal Strength</MenuItem>
             <MenuItem value="change_desc">Change % — High to Low</MenuItem>
             <MenuItem value="change_asc">Change % — Low to High</MenuItem>
@@ -232,7 +209,7 @@ export default function StockTable({ initialStocks, loading }: StockTableProps) 
           background: "rgba(13, 21, 38, 0.85)",
           backdropFilter: "blur(20px)",
           border: "1px solid rgba(59, 130, 246, 0.12)",
-          overflow: "hidden",
+          overflowX: "auto",
         }}
       >
         <Table size="medium" aria-label="Stock market data table">
@@ -240,7 +217,7 @@ export default function StockTable({ initialStocks, loading }: StockTableProps) 
             <TableRow>
               <TableCell>Symbol</TableCell>
               <TableCell>Company</TableCell>
-              <TableCell align="right">Price (₹)</TableCell>
+              <TableCell align="right">Price</TableCell>
               <TableCell>Change</TableCell>
               <TableCell>AI Signal</TableCell>
               <TableCell align="right">Target Price</TableCell>
@@ -294,7 +271,7 @@ export default function StockTable({ initialStocks, loading }: StockTableProps) 
                             letterSpacing: "0.02em",
                           }}
                         >
-                          {stock.symbol.replace(".NS", "").replace(".BO", "").slice(0, 3)}
+                          {displaySymbol(stock.symbol).slice(0, 3)}
                         </Typography>
                       </Box>
                       <Box>
@@ -306,10 +283,10 @@ export default function StockTable({ initialStocks, loading }: StockTableProps) 
                             color: "#F1F5F9",
                           }}
                         >
-                          {stock.symbol.replace(".NS", "").replace(".BO", "")}
+                          {displaySymbol(stock.symbol)}
                         </Typography>
                         <Typography sx={{ fontSize: "0.65rem", color: "#475569" }}>
-                          {stock.symbol.endsWith(".NS") ? "NSE" : stock.symbol.endsWith(".BO") ? "BSE" : ""}
+                          {marketLabel(stock.symbol)}
                         </Typography>
                       </Box>
                     </Box>
@@ -343,7 +320,7 @@ export default function StockTable({ initialStocks, loading }: StockTableProps) 
                         color: "#F1F5F9",
                       }}
                     >
-                      ₹{stock.price.toFixed(2)}
+                      {formatMarketPrice(stock.symbol, stock.price)}
                     </Typography>
                   </TableCell>
 
@@ -378,9 +355,9 @@ export default function StockTable({ initialStocks, loading }: StockTableProps) 
                             color: stock.predicted_price > stock.price ? "#10B981" : "#EF4444",
                           }}
                         >
-                          ₹{stock.predicted_price.toFixed(2)}
+                          {formatMarketPrice(stock.symbol, stock.predicted_price)}
                         </Typography>
-                        <Typography sx={{ fontSize: "0.65rem", color: "#334155" }}>next day</Typography>
+                        <Typography sx={{ fontSize: "0.7rem", color: "#94A3B8" }}>{stock.predicted_date ?? '5 sessions'}</Typography>
                       </Box>
                     ) : (
                       <Typography sx={{ color: "#334155", fontSize: "0.8rem" }}>—</Typography>

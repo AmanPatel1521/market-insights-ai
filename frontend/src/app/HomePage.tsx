@@ -25,26 +25,18 @@ import FilterListIcon from '@mui/icons-material/FilterList';
 import theme from '@/components/theme';
 import StockTable from '@/components/StockTable';
 import { useStockWS } from '@/contexts/StockWSContext';
+import { latestStock, MarketStock as Stock, uniqueDashboardSymbols } from '@/lib/marketSymbols';
 
 // ── Validate env var once at module scope ──────────────────────
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
 
-interface Stock {
-  symbol: string;
-  name: string;
-  price: number;
-  change: number;
-  prediction: string;
-  predicted_price?: number;
-}
-
 const PRICE_FILTERS = [
   { label: 'All', value: 'All' },
-  { label: '₹0–100', value: '0-100' },
-  { label: '₹101–200', value: '101-200' },
-  { label: '₹201–300', value: '201-300' },
-  { label: '₹301–500', value: '301-500' },
-  { label: '₹500+', value: '500-999999' },
+  { label: '0-100', value: '0-100' },
+  { label: '100-200', value: '100-200' },
+  { label: '200-300', value: '200-300' },
+  { label: '300-500', value: '300-500' },
+  { label: '500+', value: '500-999999' },
 ];
 
 const PREDICTION_FILTERS = [
@@ -84,7 +76,7 @@ const MarketSummaryBar = memo(function MarketSummaryBar({ stocks }: { stocks: St
       icon: <TrendingDownIcon sx={{ fontSize: 16 }} />,
       color: '#F87171',
     },
-    { label: 'Tracked Stocks', value: stocks.length, icon: null, color: '#94A3B8' },
+    { label: 'Tracked Markets', value: stocks.length, icon: null, color: '#94A3B8' },
   ], [stocks]);
 
   return (
@@ -121,7 +113,7 @@ const MarketSummaryBar = memo(function MarketSummaryBar({ stocks }: { stocks: St
 });
 
 export default function HomePage() {
-  const [stocks, setStocks] = useState<Stock[]>([]);
+  const [snapshot, setSnapshot] = useState<Stock[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [priceRange, setPriceRange] = useState('All');
@@ -133,19 +125,24 @@ export default function HomePage() {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Shared WebSocket from context (no local WS here anymore) ──
-  const { connected: wsConnected, lastMessage } = useStockWS();
+  const { connected: wsConnected, quotes } = useStockWS();
 
-  // Apply live updates from shared WS
+  const stocks = useMemo(() => {
+    const rows = new Map(snapshot.map(stock => [stock.symbol, stock]));
+    for (const stock of quotes.values()) {
+      rows.set(stock.symbol, latestStock(rows.get(stock.symbol), stock));
+    }
+    const query = debouncedQuery.trim().toLowerCase();
+    const values = Array.from(rows.values()).filter(row =>
+      !query || row.symbol.toLowerCase().includes(query) || row.name.toLowerCase().includes(query));
+    if (priceRange === 'All') return values;
+    const [min, max] = priceRange.split('-').map(Number);
+    return values.filter(stock => stock.price >= min && (min === 500 || stock.price < max));
+  }, [snapshot, quotes, debouncedQuery, priceRange]);
+
   useEffect(() => {
-    if (!lastMessage) return;
-    const updatedStocks: Stock[] = JSON.parse(lastMessage.data);
-    setStocks((prev) => {
-      const map = new Map(prev.map(s => [s.symbol, s]));
-      updatedStocks.forEach(s => map.set(s.symbol, s));
-      return Array.from(map.values());
-    });
-    setLastUpdated(new Date());
-  }, [lastMessage]);
+    if (quotes.size) setLastUpdated(new Date());
+  }, [quotes]);
 
   // ── Debounce search ────────────────────────────────────────────
   useEffect(() => {
@@ -159,19 +156,13 @@ export default function HomePage() {
     setLoading(true);
     setFetchError(null);
 
-    let url = `${API_URL}/api/top-stocks`;
-    if (debouncedQuery) {
-      url = `${API_URL}/api/search-stocks?query=${encodeURIComponent(debouncedQuery)}`;
-    } else if (priceRange !== 'All') {
-      const [min, max] = priceRange.split('-');
-      url = `${API_URL}/api/top-stocks?min_price=${min}&max_price=${max}`;
-    }
+    const url = `${API_URL}/api/top-stocks`;
 
     try {
       const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) throw new Error(`Server error: ${res.status}`);
       const data = await res.json();
-      setStocks(data);
+      setSnapshot(uniqueDashboardSymbols(data as Stock[]));
       setLastUpdated(new Date());
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Failed to load stocks';
@@ -180,7 +171,7 @@ export default function HomePage() {
     } finally {
       setLoading(false);
     }
-  }, [debouncedQuery, priceRange]);
+  }, []);
 
   useEffect(() => {
     fetchStocks();
@@ -224,11 +215,11 @@ export default function HomePage() {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 2,
+            gap: 2, flexWrap: 'wrap',
           }}
         >
           {/* Logo */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexShrink: 0 }}>
+          <Box component="a" href="/dashboard" aria-label="Back to dashboard" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexShrink: 0 }}>
             <Box
               sx={{
                 width: 36,
@@ -284,7 +275,7 @@ export default function HomePage() {
                 }}
               />
               <Typography variant="caption" sx={{ color: wsConnected ? '#10B981' : '#EF4444', fontWeight: 600, fontSize: '0.72rem' }}>
-                {wsConnected ? 'LIVE' : 'OFFLINE'}
+                {wsConnected ? 'CONNECTED' : 'OFFLINE'}
               </Typography>
             </Box>
             <Tooltip title="Refresh data">
@@ -313,37 +304,7 @@ export default function HomePage() {
           zIndex: 1,
         }}
       >
-        {/* Hero headline */}
-        <Box sx={{ mb: 5 }}>
-          <Typography
-            variant="h3"
-            component="h1"
-            sx={{
-              fontWeight: 800,
-              fontSize: { xs: '1.8rem', sm: '2.2rem', md: '2.8rem' },
-              letterSpacing: '-0.03em',
-              color: '#F1F5F9',
-              lineHeight: 1.15,
-              mb: 1.5,
-            }}
-          >
-            Indian Stock Market{' '}
-            <Box
-              component="span"
-              sx={{
-                background: 'linear-gradient(135deg, #2563EB 0%, #38BDF8 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-              }}
-            >
-              AI Insights
-            </Box>
-          </Typography>
-          <Typography variant="body1" sx={{ color: '#64748B', maxWidth: 600 }}>
-            Real-time technical analysis with AI-driven buy/sell signals for NSE &amp; BSE equities.
-            Upload a chart image for instant AI pattern recognition.
-          </Typography>
-        </Box>
+        <Typography component="h1" variant="h5" sx={{mb: 2, fontWeight: 700}}>Markets</Typography>
 
         {/* Env / fetch error */}
         {fetchError && (

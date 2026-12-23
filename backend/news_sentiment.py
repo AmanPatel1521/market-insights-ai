@@ -50,13 +50,6 @@ NEGATIVE_TERMS = {
     "default", "debt concern", "promoter sells", "stake sale", "lower guidance",
 }
 
-STOPWORDS = {
-    "ltd", "limited", "india", "indian", "industries", "industry", "company",
-    "co", "corp", "corporation", "bank", "finance", "financial", "services",
-    "service", "systems", "system", "technologies", "technology", "holdings",
-    "holding", "international", "enterprises", "enterprise", "motors",
-}
-
 _NEWS_CACHE: tuple[float, List[NewsItem]] = (0, [])
 CACHE_TTL_SECONDS = 900
 
@@ -85,11 +78,16 @@ def evaluate_news_signal(symbol: str, company_name: str, news_items: Iterable[Ne
     positive_matches = 0
     negative_matches = 0
 
+    seen_titles = set()
     for item in news_items:
+        title = item.title.strip().casefold()
+        if title in seen_titles:
+            continue
         text = f"{item.title} {item.summary}".lower()
         if not _matches_stock(text, keywords):
             continue
 
+        seen_titles.add(title)
         matches += 1
         article_score = _article_sentiment(text)
         score += article_score
@@ -114,7 +112,11 @@ def _fetch_feed(source: str, url: str, max_items: int) -> List[NewsItem]:
             headers={"User-Agent": "MarketInsightsAI/1.0 (+local development)"},
         )
         response.raise_for_status()
-        root = ET.fromstring(response.content)
+        try:
+            root = ET.fromstring(response.content)
+        except ET.ParseError:
+            # Some RSS titles contain a literal " & " outside CDATA.
+            root = ET.fromstring(re.sub(rb"&(?=\s)", b"&amp;", response.content))
     except Exception as exc:
         print(f"WARN: News feed unavailable for {source}: {exc}")
         return []
@@ -137,31 +139,32 @@ def _clean_text(value: str | None) -> str:
 
 
 def _stock_keywords(symbol: str, company_name: str) -> set[str]:
-    base_symbol = symbol.upper().split(".")[0]
-    name = re.sub(r"\([^)]*\)", " ", company_name.lower())
-    name_tokens = [
-        token for token in re.findall(r"[a-z0-9]+", name)
-        if len(token) >= 4 and token not in STOPWORDS
-    ]
-    keywords = {base_symbol.lower()}
-    keywords.update(name_tokens[:4])
-    if len(name_tokens) >= 2:
-        keywords.add(" ".join(name_tokens[:2]))
+    # Never attribute a headline to every company sharing a sector or group name.
+    if symbol == "GC=F":
+        return {"xauusd", "gold futures", "gold prices", "gold price"}
+    if symbol.endswith("-USD"):
+        return {symbol[:-4].lower(), company_name.lower().removesuffix(" usd")}
+    ticker = symbol.lower().removesuffix(".ns")
+    name = re.sub(r"\([^)]*\)", "", company_name.lower()).strip()
+    name = re.sub(r"\s+(?:ltd|limited)\.?$", "", name).strip()
+    keywords = {name} if name else set()
+    if ticker not in {"idea", "nh", "persistent", "amber", "endurance"}:
+        keywords.add(ticker)
+    if name.endswith(" india") and not name.endswith(" of india"):
+        keywords.add(name.removesuffix(" india"))
     return keywords
 
 
 def _matches_stock(text: str, keywords: set[str]) -> bool:
-    for keyword in keywords:
-        escaped = re.escape(keyword.lower())
-        if " " in keyword:
-            if keyword in text:
-                return True
-        elif re.search(rf"\b{escaped}\b", text):
-            return True
-    return False
+    return any(re.search(rf"(?<!\w){re.escape(keyword)}(?!\w)", text) for keyword in keywords)
 
 
 def _article_sentiment(text: str) -> float:
-    positive = sum(1 for term in POSITIVE_TERMS if term in text)
-    negative = sum(1 for term in NEGATIVE_TERMS if term in text)
+    # Count the longest phrase once, e.g. "profit falls" is not two votes.
+    def count(terms):
+        pattern = "|".join(re.escape(term) for term in sorted(terms, key=len, reverse=True))
+        return len(set(re.findall(rf"\b(?:{pattern})\b", text)))
+
+    positive = count(POSITIVE_TERMS)
+    negative = count(NEGATIVE_TERMS)
     return max(-2.0, min(2.0, float(positive - negative)))

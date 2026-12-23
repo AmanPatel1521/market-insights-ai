@@ -5,12 +5,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from typing import Any, List, Dict, Optional
 from PIL import Image
 import io
-import google.genai as genai
-from google.genai import types as genai_types
+from chart_analysis import check_gemini_access, daily_candles, gemini_chart, match_pattern
 import json
 import math
 import os
 import re
+import shutil
+import subprocess
+import sys
 import asyncio
 from datetime import datetime, timezone
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -20,27 +22,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 import redis.asyncio as redis
 
-# Load .env file automatically for local development (no manual export needed)
-try:
-    from dotenv import load_dotenv
-    load_dotenv(dotenv_path=Path(__file__).with_name(".env"))
-except ImportError:
-    pass  # python-dotenv not installed — env vars must be set manually
+from dotenv import dotenv_values
 
 # Import models from the new models.py file
 from models import Stock, StockDetail, HistoricalDataPoint, ImagePredictionResponse
 
 # Import the refactored financial data API functions
 from financial_data_api import get_multiple_daily_prices, get_live_stock_detail_data
-
-# Configure the Gemini API key
-api_key = os.environ.get("GOOGLE_API_KEY")
-client = None
-if not api_key:
-    print("Warning: GOOGLE_API_KEY environment variable not set. Image prediction will fail.")
-else:
-    client = genai.Client(api_key=api_key)
-    print("INFO: Gemini client configured with google.genai SDK.")
+from market_stream import QuoteBook, subscription_groups
 
 # In-memory cache for stock data (will be used as a fallback)
 stock_data_cache: Dict[str, Any] = {
@@ -50,7 +39,8 @@ stock_data_cache: Dict[str, Any] = {
 
 # Redis cache setup
 redis_pool = None
-REDIS_URL = os.environ.get("REDIS_URL")
+REDIS_URL = os.environ.get("REDIS_URL") or dotenv_values(Path(__file__).with_name(".env")).get("REDIS_URL")
+quotes = QuoteBook()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -67,21 +57,23 @@ async def lifespan(app: FastAPI):
     else:
         print("WARN: REDIS_URL not set. Using in-memory cache. This is not suitable for production with multiple workers.")
 
-    # Trigger initial data fetch in the background so the app is ready quickly
-    print("INFO: Triggering initial stock data fetch...")
-    asyncio.create_task(update_all_stocks_job())
-
-    # Refresh every 15 minutes automatically
-    scheduler.add_job(update_all_stocks_job, 'interval', minutes=15)
+    # Include the initial refresh in the scheduler's single-instance limit.
+    scheduler.add_job(update_all_stocks_job, 'interval', minutes=5,
+                      next_run_time=datetime.now(timezone.utc), max_instances=1, coalesce=True)
     scheduler.start()
-    print("INFO: APScheduler started. Stock data updates scheduled every 15 minutes.")
-
-    yield
-
-    if redis_pool:
-        await redis_pool.close()
-    scheduler.shutdown()
-    print("INFO: APScheduler shut down.")
+    print("INFO: APScheduler started. Stock data updates scheduled every 5 minutes.")
+    tasks = [asyncio.create_task(quotes.stream(group))
+             for group in subscription_groups(active_stock_names())]
+    tasks.append(asyncio.create_task(publish_quotes()))
+    try:
+        yield
+    finally:
+        scheduler.shutdown()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        if redis_pool:
+            await redis_pool.aclose()
 
 app = FastAPI(lifespan=lifespan)
 
@@ -123,20 +115,18 @@ class ConnectionManager:
             self.active_connections.remove(websocket)
 
     async def broadcast(self, message: str):
-        dead: list[WebSocket] = []
-        for connection in self.active_connections:
+        async def send(connection):
             try:
-                await connection.send_text(message)
+                await asyncio.wait_for(connection.send_text(message), timeout=3)
             except Exception:
-                dead.append(connection)
-        for conn in dead:
-            if conn in self.active_connections:
-                self.active_connections.remove(conn)
+                self.disconnect(connection)
+
+        await asyncio.gather(*(send(conn) for conn in self.active_connections))
 
 manager = ConnectionManager()
 scheduler = AsyncIOScheduler()
 
-async def get_stock_cache() -> List[Dict]:
+async def get_snapshots() -> List[Dict]:
     if redis_pool:
         try:
             cached_data = await redis_pool.get("stock_data_cache")
@@ -146,6 +136,32 @@ async def get_stock_cache() -> List[Dict]:
             print(f"ERROR: Failed to get data from Redis: {e}")
     # Fallback to in-memory cache
     return stock_data_cache.get("data", [])
+
+async def get_stock_cache() -> List[Dict]:
+    return [quotes.overlay(row) for row in await get_snapshots()]
+
+def stock_message(rows):
+    return json.dumps([
+        {k: None if isinstance(v, float) and not math.isfinite(v) else v
+         for k, v in row.items()} for row in rows
+    ], allow_nan=False)
+
+async def publish_quotes():
+    # Coalesce bursts per symbol. Every delta carries a complete stock row.
+    while True:
+        await asyncio.sleep(0.5)
+        if not quotes.pending or not manager.active_connections:
+            continue
+        snapshots = await get_snapshots()
+        pending, quotes.pending = quotes.pending, set()
+        rows = []
+        for row in snapshots:
+            if row["symbol"] in pending:
+                updated = quotes.overlay(row)
+                if updated.get("quote_time"):
+                    rows.append(updated)
+        if rows:
+            await manager.broadcast(stock_message(rows))
 
 async def set_stock_cache(data: List[Stock]):
     if redis_pool:
@@ -160,19 +176,52 @@ async def set_stock_cache(data: List[Stock]):
 def is_nse_symbol(symbol: str) -> bool:
     return symbol.upper().endswith(".NS")
 
+def is_supported_market_symbol(symbol: str) -> bool:
+    symbol = symbol.upper()
+    return is_nse_symbol(symbol) or symbol in EXTRA_MARKET_SYMBOL_NAMES
+
+def market_symbol_key(symbol: str) -> str:
+    symbol = symbol.upper()
+    if is_nse_symbol(symbol):
+        return symbol.replace(".NS", "")
+    if symbol.endswith("-USD"):
+        return symbol.replace("-USD", "")
+    if symbol in {"GC=F", "XAUUSD=X"}:
+        return "XAUUSD"
+    return symbol
+
 def to_nse_symbol(symbol: str) -> str:
     base_symbol = symbol.upper().split(".")[0]
     return f"{base_symbol}.NS"
 
-def unique_nse_stock_dicts(stocks_data: List[Dict]) -> List[Dict]:
-    """Keep only NSE rows and de-duplicate by base ticker symbol."""
+def to_market_symbol(symbol: str) -> str:
+    requested = symbol.strip().upper()
+    compact = requested.replace("/", "").replace(" ", "")
+
+    if requested in EXTRA_MARKET_SYMBOL_NAMES:
+        return requested
+
+    if compact in {"XAUUSD", "XAUUSD=X", "GC=F", "GOLD"}:
+        return "GC=F"
+
+    crypto_base = compact.removesuffix("-USD").removesuffix("USD")
+    crypto_symbol = f"{crypto_base}-USD"
+    if crypto_symbol in EXTRA_MARKET_SYMBOL_NAMES:
+        return crypto_symbol
+
+    if is_nse_symbol(requested):
+        return requested
+
+    return to_nse_symbol(requested)
+
+def unique_supported_symbol_dicts(stocks_data: List[Dict]) -> List[Dict]:
+    """Keep NSE plus explicit non-equity rows, and drop all BSE duplicates."""
     unique: Dict[str, Dict] = {}
     for stock in stocks_data:
         symbol = str(stock.get("symbol", "")).upper()
-        if not is_nse_symbol(symbol):
+        if not is_supported_market_symbol(symbol):
             continue
-        base_symbol = symbol.split(".")[0]
-        unique[base_symbol] = {**stock, "symbol": symbol}
+        unique[market_symbol_key(symbol)] = {**stock, "symbol": symbol}
     return list(unique.values())
 
 def json_safe_number(value: Any) -> float | None:
@@ -188,75 +237,123 @@ def json_safe_number(value: Any) -> float | None:
         return numeric_value
     return None
 
+def _chart_symbols(text: str) -> set[str]:
+    upper = text.upper()
+    matches = []
+    for symbol, name in active_stock_names().items():
+        aliases = {symbol, market_symbol_key(symbol)}
+        if symbol.endswith(".NS"):
+            company = re.sub(r"\s+(?:LTD|LIMITED)\.?$", "", name.upper()).strip()
+            if " " in company:
+                aliases.add(company)
+        if symbol.endswith("-USD"):
+            aliases.update([symbol.replace("-", ""), symbol.replace("-", "/")])
+        for alias in aliases:
+            pattern = re.escape(alias).replace(r"\ ", r"\s+")
+            for match in re.finditer(rf"(?<![\w.]){pattern}(?![\w.])", upper):
+                matches.append((match.start(), match.end(), symbol))
+    # "Bank of India" is a different stock from "State Bank of India".
+    symbols = set()
+    right = 0
+    for start, end, symbol in sorted(matches, key=lambda m: (m[0], -m[1])):
+        if end > right:
+            symbols.add(symbol)
+            right = end
+    return symbols
+
+
 def _extract_symbol_from_chart_text(text: str) -> str | None:
-    if not text:
-        return None
+    matches = _chart_symbols(text)
+    return next(iter(matches)) if len(matches) == 1 else None
 
-    upper_text = text.upper()
-    for symbol in active_stock_names():
-        base_symbol = symbol.split(".")[0]
-        if re.search(rf"\b{re.escape(symbol)}\b", upper_text) or re.search(rf"\b{re.escape(base_symbol)}\b", upper_text):
-            return symbol
 
-    ignored_tokens = {
-        "BUY", "SELL", "LONG", "SHORT", "NSE", "BSE", "OPEN", "HIGH", "LOW",
-        "CLOSE", "VOLUME", "RSI", "MACD", "EMA", "SMA", "PRICE", "TARGET",
-    }
-    for token in re.findall(r"\b[A-Z][A-Z0-9]{1,14}(?:\.(?:NS|BO))?\b", upper_text):
-        if token not in ignored_tokens:
-            return to_nse_symbol(token)
-    return None
+def _chart_axis(text: str) -> list[float]:
+    # Require multiple stand-alone price labels; exclude dates, volume and OHLC rows.
+    labels = re.findall(r"(?m)^[ \t]*([0-9][0-9,]*\.\d{2,6})[ \t]*$", text)
+    prices = [float(s.replace(",", "")) for s in labels]
+    return prices if len(set(prices)) >= 5 else []
 
-def _extract_price_from_chart_text(text: str) -> float | None:
-    if not text:
-        return None
 
-    values: list[float] = []
-    for raw in re.findall(r"(?<![A-Z0-9])(?:₹|RS\.?|INR)?\s*(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)(?![A-Z0-9])", text.upper()):
-        try:
-            value = float(raw.replace(",", ""))
-        except ValueError:
-            continue
-        if 1 <= value <= 1_000_000:
-            values.append(value)
+def _check_chart_scale(text: str, axis: list[float]):
+    header = re.search(r"\bC\s*([\d,]+\.\d+)\b", text, re.I)
+    extremes = re.findall(r"\b[HL]\s*([\d,]+\.\d+)\b", text, re.I)
+    # A single OCR digit can be wrong. Require confirmation by both high and low.
+    if axis and header and len(extremes) == 2:
+        values = [float(s.replace(",", "")) for s in [header.group(1), *extremes]]
+        if min(values) > max(axis) * 1.1 or max(values) < min(axis) * 0.9:
+            raise HTTPException(422, "The chart header and plotted prices disagree. Use a chart showing the latest candle and its price axis.")
 
-    return values[-1] if values else None
 
-def _infer_direction_from_image(image_bytes: bytes, text: str) -> str:
-    lowered = text.lower()
-    if any(word in lowered for word in ["sell", "short", "bearish", "downtrend", "breakdown"]):
-        return "Short"
-    if any(word in lowered for word in ["buy", "long", "bullish", "uptrend", "breakout"]):
-        return "Long"
+async def _read_vision(image_bytes, content_type):
+    # A failed remote call must never turn into a retry for denied or exhausted keys.
+    for attempt in range(2):
+        result, reason = await asyncio.to_thread(gemini_chart, image_bytes, content_type)
+        if reason != "unavailable" or attempt:
+            return result, reason
+        await asyncio.sleep(0.5)
 
+
+def read_chart(image_bytes):
     try:
         with Image.open(io.BytesIO(image_bytes)) as image:
-            image = image.convert("RGB").resize((120, 120))
-            green_pixels = 0
-            red_pixels = 0
-            for red, green, blue in image.getdata():
-                if green > 90 and green > red * 1.18 and green > blue * 1.08:
-                    green_pixels += 1
-                elif red > 90 and red > green * 1.18 and red > blue * 1.08:
-                    red_pixels += 1
-        return "Short" if red_pixels > green_pixels * 1.1 else "Long"
-    except Exception as e:
-        print(f"WARN: Local image direction fallback failed: {e}")
-        return "Long"
+            if image.format not in {"JPEG", "PNG", "WEBP"} or image.width * image.height > 20_000_000:
+                raise HTTPException(422, "Use a PNG, JPEG or WebP chart under 20 megapixels.")
+            low, high = image.convert("L").getextrema()
+            if low == high:
+                raise HTTPException(422, "The image is blank. Choose a chart with a visible ticker.")
+            mime = Image.MIME[image.format]
+            if shutil.which("tesseract"):
+                return pytesseract.image_to_string(image, timeout=12), mime
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise HTTPException(422, "The uploaded file is not a readable image.")
+    except RuntimeError:
+        pass
 
-def build_local_image_prediction(image_bytes: bytes, extracted_text: str) -> ImagePredictionResponse:
-    prediction = _infer_direction_from_image(image_bytes, extracted_text)
-    entry_price = _extract_price_from_chart_text(extracted_text)
-    exit_price = None
-    if entry_price:
-        exit_price = entry_price * (1.03 if prediction == "Long" else 0.97)
+    if sys.platform == "darwin" and shutil.which("swift"):
+        try:
+            result = subprocess.run(
+                ["swift", str(Path(__file__).with_name("read_chart.swift"))],
+                input=image_bytes, capture_output=True, timeout=25, check=True,
+            )
+            return result.stdout.decode("utf-8", errors="replace"), mime
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return "", mime
 
+
+async def local_image_forecast(text: str, image_bytes=None, reason=None):
+    symbol = _extract_symbol_from_chart_text(text)
+    if not symbol or not re.search(r"\d", text):
+        raise HTTPException(422, "Could not identify one tracked symbol and chart prices. Use a clearer chart with a visible ticker.")
+    stock = next((row for row in await get_stock_cache() if row["symbol"] == symbol), None)
+    if not stock:
+        raise HTTPException(503, f"No market forecast available for {symbol} yet. Try again after the next refresh.")
+    if image_bytes and re.search(r"\b(?:daily|1\s*d|d1|1\s*day)\b", text, re.I):
+        path = await asyncio.to_thread(daily_candles, image_bytes)
+        if path is not None:
+            history = await get_live_stock_detail_data(symbol)
+            match = match_pattern(path, history) if history is not None else None
+            if match:
+                direction, move, count = match
+                return ImagePredictionResponse(
+                    prediction=direction, entry_price=stock["price"],
+                    exit_price=stock["price"] * (1 + move), symbol=symbol,
+                    source="pattern", gemini_status=reason,
+                    rationale=(f"{len(path)} visible daily candles matched {count} historical patterns. "
+                               f"Median five-session move: {move:+.2%} from the current market price."),
+                )
+    if not stock.get("predicted_price"):
+        raise HTTPException(503, f"No market forecast available for {symbol} yet. Try again after the next refresh.")
+    direction = "Hold"
+    if "Buy" in stock["prediction"] and stock["predicted_price"] > stock["price"]:
+        direction = "Long"
+    elif "Sell" in stock["prediction"] and stock["predicted_price"] < stock["price"]:
+        direction = "Short"
     return ImagePredictionResponse(
-        prediction=prediction,
-        entry_price=entry_price,
-        exit_price=exit_price,
-        symbol=_extract_symbol_from_chart_text(extracted_text),
+        prediction=direction, entry_price=stock["price"], exit_price=stock["predicted_price"],
+        symbol=symbol, source="market", gemini_status=reason,
     )
+
 
 async def update_all_stocks_job():
     """
@@ -264,32 +361,45 @@ async def update_all_stocks_job():
     """
     print("INFO: Running scheduled stock data update...")
     stocks_map = active_stock_names()
+    starting = not await get_snapshots()
     all_symbols = list(stocks_map.keys())
     batch_size = 50
+    batches = []
+    if starting:
+        # A full refresh processes almost 200 symbols. Show the first completed
+        # forecasts early without ever replacing a warm cache with partial data.
+        first = ["RELIANCE.NS", "HDFCBANK.NS", "INFY.NS", "TCS.NS", "ITC.NS", "SBIN.NS",
+                 *EXTRA_MARKET_SYMBOL_NAMES]
+        batches.append([s for s in first if s in stocks_map])
+        all_symbols = [s for s in all_symbols if s not in first]
+    batches.extend(all_symbols[i:i + batch_size] for i in range(0, len(all_symbols), batch_size))
     processed_stocks_map = {}
 
-    for i in range(0, len(all_symbols), batch_size):
-        batch_symbol_list = all_symbols[i:i + batch_size]
+    for i, batch_symbol_list in enumerate(batches, start=1):
+        if not batch_symbol_list:
+            continue
         batch_symbols_map = {symbol: stocks_map[symbol] for symbol in batch_symbol_list}
-        print(f"INFO: Processing batch {i//batch_size + 1}/{(len(all_symbols) + batch_size - 1)//batch_size}...")
+        print(f"INFO: Processing batch {i}/{len(batches)}...")
         try:
             batch_processed_stocks = await get_multiple_daily_prices(batch_symbols_map)
             if batch_processed_stocks:
                 processed_stocks_map.update(batch_processed_stocks)
-            await asyncio.sleep(5)
+                if starting and i < len(batches):
+                    await set_stock_cache(list(processed_stocks_map.values()))
+                    await manager.broadcast(stock_message(await get_stock_cache()))
+            if i < len(batches):
+                await asyncio.sleep(5)
         except Exception as e:
-            print(f"ERROR: An error occurred in batch {i//batch_size + 1}: {e}")
+            print(f"ERROR: An error occurred in batch {i}: {e}")
 
     if processed_stocks_map:
+        # A partial Yahoo outage should not remove other symbols or their quotes.
+        for row in await get_snapshots():
+            if row["symbol"] in stocks_map and row["symbol"] not in processed_stocks_map:
+                processed_stocks_map[row["symbol"]] = Stock(**row)
         stock_list = list(processed_stocks_map.values())
         await set_stock_cache(stock_list)
-        
-        import math
-        def _san(v):
-            return None if isinstance(v, float) and (math.isnan(v) or math.isinf(v)) else v
-
-        sanitised = [{k: _san(v) for k, v in s.model_dump().items()} for s in stock_list]
-        await manager.broadcast(json.dumps(sanitised))
+        await manager.broadcast(stock_message(await get_stock_cache()))
         print(f"INFO: Cache updated and broadcasted for {len(stock_list)} stocks.")
     else:
         print("INFO: No stock data returned from processing job.")
@@ -298,9 +408,14 @@ async def update_all_stocks_job():
 async def websocket_endpoint(websocket: WebSocket):
     await manager.connect(websocket)
     try:
+        rows = unique_supported_symbol_dicts(await get_stock_cache())
+        if rows:
+            await websocket.send_text(stock_message(rows))
         while True:
             await websocket.receive_text()
     except WebSocketDisconnect:
+        pass
+    finally:
         manager.disconnect(websocket)
 
 # Stock names dictionary remains the same
@@ -410,7 +525,7 @@ STOCK_NAMES: Dict[str, str] = {
     "GAIL.NS": "GAIL (India) Ltd.",
     "BHEL.NS": "Bharat Heavy Electricals Ltd.",
     "NTPC.NS": "NTPC Ltd",
-    "POWERINDIA.NS": "Power Grid Corporation of India Ltd",
+    "POWERINDIA.NS": "Hitachi Energy India Ltd",
     "COALINDIA.NS": "Coal India Ltd",
     "ONGC.NS": "Oil & Natural Gas Corporation Ltd",
     "BPCL.NS": "Bharat Petroleum Corporation Ltd",
@@ -473,7 +588,7 @@ STOCK_NAMES: Dict[str, str] = {
     "POWERGRID.NS": "Power Grid Corporation of India",
     "WIPRO.NS": "Wipro",
     "BANKBARODA.NS": "Bank of Baroda",
-    "NARMADA.NS": "Narmada Macplast",
+    "NARMADA.NS": "Narmada Agrobase Ltd",
     "HINDCOPPER.NS": "Hindustan Copper Ltd.",
     "VEDL.NS": "Vedanta Ltd",
     "HINDALCO.NS": "Hindalco Industries Ltd",
@@ -557,7 +672,7 @@ STOCK_NAMES: Dict[str, str] = {
     "DEEPAKNTR.NS": "Deepak Nitrite Ltd",
     "ALKEM.NS": "Alkem Laboratories Ltd",
     "CADILAHC.NS": "Cadila Healthcare Ltd",
-    "DRL.NS": "Dr. Reddy's Laboratories Ltd",
+    "DRREDDY.NS": "Dr. Reddy's Laboratories Ltd",
     "CIPLA.NS": "Cipla Ltd",
     "SUNPHARMA.NS": "Sun Pharmaceutical Industries Ltd",
     "LUPIN.NS": "Lupin Ltd",
@@ -617,7 +732,7 @@ STOCK_NAMES: Dict[str, str] = {
     "AUBANK.NS": "AU Small Finance Bank Ltd",
     "ITC.NS": "ITC",
     "HERITGFOOD.NS": "Heritage Foods",
-    "GUJGASLTD.NS": "Gujarat Gas Ltd.",
+    "GUJENERGY.NS": "Gujarat Energy Ltd (formerly Gujarat Gas Ltd)",
     "APOLLOTYRE.NS": "Apollo Tyres Ltd.",
     "SUNTV.NS": "Sun TV Network Ltd.",
     "CUMMINSIND.NS": "Cummins India Ltd.",
@@ -691,6 +806,8 @@ DEPRECATED_NSE_SYMBOLS = {
     "GMDC.NS",
     "ANDHRACEM.NS",
     "NARAYANA.NS",
+    "HPCL.NS",
+    "MCDOWELL-N.NS",
     "GUJGAS.NS",
     "GAILINDIA.NS",
     "CADILAHC.NS",
@@ -708,6 +825,11 @@ DEPRECATED_NSE_SYMBOLS = {
 }
 
 EXTRA_NSE_STOCK_NAMES: Dict[str, str] = {
+    "INFY.NS": "Infosys Ltd",
+    "TCS.NS": "Tata Consultancy Services Ltd",
+    "HCLTECH.NS": "HCL Technologies Ltd",
+    "HINDUNILVR.NS": "Hindustan Unilever Ltd",
+    "BHARTIARTL.NS": "Bharti Airtel Ltd",
     "ZYDUSLIFE.NS": "Zydus Lifesciences Ltd",
     "LTF.NS": "L&T Finance Ltd",
     "ADANIENSOL.NS": "Adani Energy Solutions Ltd",
@@ -716,6 +838,17 @@ EXTRA_NSE_STOCK_NAMES: Dict[str, str] = {
     "NH.NS": "Narayana Hrudayalaya Ltd",
     "UNITDSPR.NS": "United Spirits Ltd",
     "CEATLTD.NS": "CEAT Ltd",
+    "HINDPETRO.NS": "Hindustan Petroleum Corporation Ltd",
+}
+
+EXTRA_MARKET_SYMBOL_NAMES: Dict[str, str] = {
+    "BTC-USD": "Bitcoin USD",
+    "ETH-USD": "Ethereum USD",
+    "BNB-USD": "BNB USD",
+    "XRP-USD": "XRP USD",
+    "SOL-USD": "Solana USD",
+    "DOGE-USD": "Dogecoin USD",
+    "GC=F": "XAUUSD Gold Futures",
 }
 
 def active_stock_names() -> Dict[str, str]:
@@ -725,11 +858,22 @@ def active_stock_names() -> Dict[str, str]:
         if is_nse_symbol(symbol) and symbol not in DEPRECATED_NSE_SYMBOLS
     }
     stocks.update(EXTRA_NSE_STOCK_NAMES)
+    stocks.update(EXTRA_MARKET_SYMBOL_NAMES)
     return dict(sorted(stocks.items()))
 
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
+
+@app.post("/api/gemini/check")
+async def check_chart_provider():
+    try:
+        status = await asyncio.wait_for(asyncio.to_thread(check_gemini_access), timeout=18)
+    except asyncio.TimeoutError:
+        status = "timeout"
+    return {"status": status}
+
 
 @app.get("/api/top-stocks")
 async def get_top_stocks(min_price: Optional[float] = None, max_price: Optional[float] = None):
@@ -741,7 +885,7 @@ async def get_top_stocks(min_price: Optional[float] = None, max_price: Optional[
     from fastapi.responses import JSONResponse
     import math, json
 
-    cached_stocks_data = unique_nse_stock_dicts(await get_stock_cache())
+    cached_stocks_data = unique_supported_symbol_dicts(await get_stock_cache())
     if not cached_stocks_data:
         print("WARN: Stock cache is empty. Returning empty list.")
         return JSONResponse(content=[])
@@ -775,7 +919,7 @@ async def search_stocks(query: str):
     """
     Searches for stocks in the cache based on a query string.
     """
-    cached_stocks_data = unique_nse_stock_dicts(await get_stock_cache())
+    cached_stocks_data = unique_supported_symbol_dicts(await get_stock_cache())
     if not cached_stocks_data:
         print("WARN: Stock cache is empty. Returning empty list for search request.")
         return []
@@ -797,15 +941,13 @@ async def search_stocks(query: str):
 @app.get("/api/stock/{symbol}", response_model=StockDetail)
 async def get_stock_detail(symbol: str):
     print(f"Fetching stock detail for symbol: {symbol}")
-    yf_symbol = to_nse_symbol(symbol)
+    yf_symbol = to_market_symbol(symbol)
 
-    cached_stocks_data = unique_nse_stock_dicts(await get_stock_cache())
+    cached_stocks_data = unique_supported_symbol_dicts(await get_stock_cache())
     base_stock_data_dict = next((s for s in cached_stocks_data if s['symbol'] == yf_symbol), None)
 
     if not base_stock_data_dict:
-        raise HTTPException(status_code=404, detail=f"NSE stock symbol {yf_symbol} not found in cache.")
-
-    base_stock_data = Stock(**base_stock_data_dict)
+        raise HTTPException(status_code=404, detail=f"Market symbol {yf_symbol} not found in cache.")
 
     historical_df = await get_live_stock_detail_data(yf_symbol)
     if historical_df is None:
@@ -852,8 +994,10 @@ async def get_stock_detail(symbol: str):
             )
         )
 
+    # Quotes may have moved during the history download.
+    refreshed = next((row for row in await get_stock_cache() if row["symbol"] == yf_symbol), base_stock_data_dict)
     response_data = StockDetail(
-        **base_stock_data.model_dump(),
+        **refreshed,
         historical_data=historical_data_list,
     )
     
@@ -862,73 +1006,47 @@ async def get_stock_detail(symbol: str):
 
 @app.post("/api/predict_from_image", response_model=ImagePredictionResponse)
 async def predict_from_image(file: UploadFile = File(...)):
+    limit = 10 * 1024 * 1024
+    image_bytes = await file.read(limit + 1)
+    if len(image_bytes) > limit:
+        raise HTTPException(413, "Chart images must be 10 MB or smaller.")
+    text, content_type = await asyncio.to_thread(read_chart, image_bytes)
+    matches = _chart_symbols(text)
+    if len(matches) > 1:
+        raise HTTPException(422, "Multiple tickers detected. Crop to one chart with its price axis.")
+    axis = _chart_axis(text)
+    _check_chart_scale(text, axis)
     try:
-        image_bytes = await file.read()
-        content_type = file.content_type or "image/jpeg"
-
-        # OCR via Pillow + pytesseract for supplemental text extraction
+        result, reason = await asyncio.wait_for(_read_vision(image_bytes, content_type), timeout=35)
+    except asyncio.TimeoutError:
+        result, reason = None, "timeout"
+    if isinstance(result, dict):
         try:
-            pil_image = Image.open(io.BytesIO(image_bytes))
-            extracted_text = pytesseract.image_to_string(pil_image)
-            print(f"OCR Extracted Text: {extracted_text}")
-        except Exception as e:
-            extracted_text = ""
-            print(f"OCR failed: {e}")
-
-        if not client:
-            print("WARN: Gemini client is not configured. Using local image prediction fallback.")
-            return build_local_image_prediction(image_bytes, extracted_text)
-
-        prompt = (
-            "Analyze the attached stock chart image. "
-            "Identify the stock symbol, and based on the technical patterns, "
-            "predict the likely future price movement. "
-            "Specifically, determine a suggested 'entry_price' and 'exit_price' for a trade. "
-            "If you can identify any numerical values from the chart (e.g., current price, axis labels), "
-            "consider them in your analysis. Here is some text extracted from the image by OCR: "
-            f'\'{extracted_text}\'. ' 
-            "Respond with only a JSON object containing four keys: "
-            "'prediction', which should be either 'Long' or 'Short'; "
-            "'entry_price', which should be a float representing the suggested entry price; "
-            "'exit_price', which should be a float representing the suggested exit price; and "
-            "'symbol', which should be the stock symbol found in the image. "
-            "If any of these values cannot be determined, return null for that key. "
-            "For example: {\"prediction\": \"Long\", \"entry_price\": 150.75, \"exit_price\": 160.00, \"symbol\": \"AAPL\"}"
-        )
-        try:
-            response = await asyncio.to_thread(
-                client.models.generate_content,
-                model="gemini-2.0-flash",
-                contents=[
-                    genai_types.Part.from_bytes(data=image_bytes, mime_type=content_type),
-                    prompt,
-                ],
-            )
-
-            cleaned_text = response.text.strip().replace('```json', '').replace('```', '').strip()
-            print(f"Cleaned text: {cleaned_text}")
-
-            prediction_data = json.loads(cleaned_text)
-            prediction = prediction_data.get("prediction")
-            entry_price = prediction_data.get("entry_price")
-            exit_price = prediction_data.get("exit_price")
-            symbol = prediction_data.get("symbol")
-
-            if prediction not in ["Long", "Short"]:
-                raise ValueError("Invalid prediction value")
-
+            label = str(result["symbol"])
+            symbol = _extract_symbol_from_chart_text(label) or to_market_symbol(label)
+            direction = result["prediction"]
+            prices = (result["entry_price"], result["exit_price"])
+            if not all(type(p) in (int, float) and math.isfinite(p) and p > 0 for p in prices):
+                raise ValueError("Invalid chart prices")
+            entry, target = prices
+            if (symbol not in active_stock_names() or direction not in {"Long", "Short", "Hold"}
+                    or (matches and symbol not in matches)
+                    or (axis and not min(axis) * 0.98 <= entry <= max(axis) * 1.02)
+                    or (direction == "Long" and target <= entry)
+                    or (direction == "Short" and target >= entry)):
+                raise ValueError("Inconsistent image response")
+            rationale = result.get("rationale")
             return ImagePredictionResponse(
-                prediction=prediction,
-                entry_price=entry_price,
-                exit_price=exit_price,
-                symbol=symbol
+                prediction=direction, entry_price=entry, exit_price=target,
+                symbol=symbol, source="vision", gemini_status="ok",
+                rationale=rationale[:300] if isinstance(rationale, str) else None,
             )
-
-        except Exception as e:
-            print(f"WARN: Gemini image prediction failed; using local fallback. Error: {e}")
-            return build_local_image_prediction(image_bytes, extracted_text)
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            reason = "unreadable"
+    if re.search(r"\b(?:published on|created with)\b.*\b20\d\d\b", text, re.I):
+        if reason in ("unavailable", "timeout", "quota"):
+            raise HTTPException(503, "Gemini is temporarily unavailable or rate limited. Please retry the chart later.")
+        if reason in ("blocked_key", "access_denied", "model_unavailable", "not_configured"):
+            raise HTTPException(503, "Cannot analyze this dated chart. Check Gemini access in Settings.")
+        raise HTTPException(422, "Could not verify the screenshot's last candle. A current market quote cannot replace a historical chart price.")
+    return await local_image_forecast(text, image_bytes, reason or "unreadable")

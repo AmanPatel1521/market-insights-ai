@@ -1,8 +1,9 @@
 'use client';
 import { useMemo, useState } from 'react';
 import type { Stock } from '../DashboardClient';
+import { displaySymbol, formatMarketPrice, marketLabel } from '@/lib/marketSymbols';
 
-const PRED_ORDER: Record<string, number> = { 'Strong Buy': 5, 'Buy': 4, 'Hold': 3, 'Sell': 2, 'Strong Sell': 1 };
+const PRED_ORDER: Record<string, number> = { 'Strong Buy': 2, 'Buy': 1, 'Hold': 0, 'Sell': 1, 'Strong Sell': 2 };
 const SIGNAL_FILTERS = ['All', 'Strong Buy', 'Buy', 'Hold', 'Sell', 'Strong Sell'] as const;
 const ROW_LIMITS = [
   { label: '12 rows', value: '12' },
@@ -22,11 +23,6 @@ function predColor(p: string) {
 
 function safeNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function formatCurrency(value: unknown, digits = 2) {
-  const numericValue = safeNumber(value);
-  return numericValue === null ? '—' : `₹${numericValue.toFixed(digits)}`;
 }
 
 function changePercent(stock: Stock) {
@@ -59,7 +55,7 @@ const selectStyle = {
   padding: '0 10px',
 };
 
-export default function SignalsTable({ stocks, selected, onSelect }: { stocks: Stock[]; selected: Stock | null; onSelect: (s: Stock) => void }) {
+export default function SignalsTable({ stocks, selected, onSelect, view, loading }: { stocks: Stock[]; selected: Stock | null; onSelect: (s: Stock) => void; view: string; loading: boolean }) {
   const [signalFilter, setSignalFilter] = useState<SignalFilter>('All');
   const [rowLimit, setRowLimit] = useState<RowLimit>('12');
 
@@ -73,6 +69,7 @@ export default function SignalsTable({ stocks, selected, onSelect }: { stocks: S
       ? [...stocks]
       : stocks.filter(s => s.prediction === signalFilter);
 
+    if (view === 'analytics') return filteredStocks;
     filteredStocks.sort((a, b) => {
       const signalDiff = (PRED_ORDER[b.prediction] ?? 0) - (PRED_ORDER[a.prediction] ?? 0);
       if (signalDiff !== 0) return signalDiff;
@@ -80,7 +77,7 @@ export default function SignalsTable({ stocks, selected, onSelect }: { stocks: S
     });
 
     return filteredStocks;
-  }, [signalFilter, stocks]);
+  }, [signalFilter, stocks, view]);
 
   const displayed = useMemo(() => (
     rowLimit === 'all' ? filtered : filtered.slice(0, Number(rowLimit))
@@ -94,9 +91,9 @@ export default function SignalsTable({ stocks, selected, onSelect }: { stocks: S
     <div style={{ background: '#0D1526', border: '1px solid rgba(59,130,246,0.12)', borderRadius: 14, overflow: 'hidden' }}>
       <div style={{ padding: '14px 18px', borderBottom: '1px solid rgba(59,130,246,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div>
-          <span style={{ fontSize: 11, fontWeight: 700, color: '#94A3B8', letterSpacing: '0.08em', textTransform: 'uppercase' }}>AI Trade Signals</span>
+          <span style={{ fontSize: 11, fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase' }}>{view === 'analytics' ? 'Largest daily moves' : 'AI Trade Signals'}</span>
           <span style={{ marginLeft: 10, fontSize: 11, color: '#475569', fontFamily: 'JetBrains Mono,monospace' }}>
-            {displayed.length} / {filtered.length || stocks.length} symbols
+            {displayed.length} / {filtered.length} symbols
           </span>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
@@ -108,11 +105,11 @@ export default function SignalsTable({ stocks, selected, onSelect }: { stocks: S
               const next = stocks.find(s => s.symbol === e.target.value);
               if (next) onSelect(next);
             }}
-            style={{ ...selectStyle, minWidth: 140 }}
+            style={{ ...selectStyle, minWidth: 140, maxWidth:'100%' }}
           >
             <option value="" disabled>Symbol</option>
             {symbolOptions.map(s => (
-              <option key={s.symbol} value={s.symbol}>{s.symbol.replace(/\.(NS|BO)$/, '')} · {s.prediction}</option>
+              <option key={s.symbol} value={s.symbol}>{displaySymbol(s.symbol)} · {s.prediction}</option>
             ))}
           </select>
           <select
@@ -146,7 +143,7 @@ export default function SignalsTable({ stocks, selected, onSelect }: { stocks: S
           </thead>
           <tbody>
             {displayed.length === 0 ? (
-              <tr><td colSpan={7} style={{ padding: '32px', textAlign: 'center', color: '#334155' }}>{stocks.length === 0 ? 'Loading signals…' : 'No signals match the selected filter.'}</td></tr>
+              <tr><td colSpan={7} style={{ padding: '32px', textAlign: 'center', color: '#94A3B8' }}>{loading ? 'Loading signals…' : 'No signals match the selected filter.'}</td></tr>
             ) : displayed.map((s, i) => {
               const isBull = s.prediction.includes('Buy');
               const pct = changePercent(s);
@@ -155,6 +152,8 @@ export default function SignalsTable({ stocks, selected, onSelect }: { stocks: S
               const isSelected = selected?.symbol === s.symbol;
               return (
                 <tr key={s.symbol} onClick={() => onSelect(s)}
+                  tabIndex={0} aria-selected={isSelected}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(s); } }}
                   style={{
                     borderBottom: '1px solid rgba(59,130,246,0.05)', cursor: 'pointer',
                     background: isSelected ? 'rgba(37,99,235,0.08)' : i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)',
@@ -164,11 +163,11 @@ export default function SignalsTable({ stocks, selected, onSelect }: { stocks: S
                   onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = isSelected ? 'rgba(37,99,235,0.08)' : i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)'; }}
                 >
                   <td style={{ padding: '11px 16px', fontFamily: 'JetBrains Mono,monospace', fontWeight: 700, color: '#F1F5F9', whiteSpace: 'nowrap' }}>
-                    {s.symbol.replace(/\.(NS|BO)$/, '')}
-                    <span style={{ marginLeft: 6, fontSize: 10, color: '#334155', background: 'rgba(59,130,246,0.08)', borderRadius: 4, padding: '1px 5px' }}>{s.symbol.endsWith('.NS') ? 'NSE' : 'BSE'}</span>
+                    {displaySymbol(s.symbol)}
+                    <span style={{ marginLeft: 6, fontSize: 10, color: '#334155', background: 'rgba(59,130,246,0.08)', borderRadius: 4, padding: '1px 5px' }}>{marketLabel(s.symbol)}</span>
                   </td>
                   <td style={{ padding: '11px 16px', color: '#64748B', maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</td>
-                  <td style={{ padding: '11px 16px', fontFamily: 'JetBrains Mono,monospace', color: '#F1F5F9', fontWeight: 600 }}>{formatCurrency(s.price)}</td>
+                  <td style={{ padding: '11px 16px', fontFamily: 'JetBrains Mono,monospace', color: '#F1F5F9', fontWeight: 600 }}>{formatMarketPrice(s.symbol, s.price)}</td>
                   <td style={{ padding: '11px 16px', fontFamily: 'JetBrains Mono,monospace', color: pct === null ? '#64748B' : pct >= 0 ? '#10B981' : '#EF4444', fontWeight: 600 }}>
                     {pct === null ? '—' : `${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct).toFixed(2)}%`}
                   </td>
@@ -181,7 +180,7 @@ export default function SignalsTable({ stocks, selected, onSelect }: { stocks: S
                     }}>{s.prediction}</span>
                   </td>
                   <td style={{ padding: '11px 16px', fontFamily: 'JetBrains Mono,monospace', color: '#94A3B8', fontSize: 11 }}>
-                    <div>{formatCurrency(s.predicted_price, 0)}</div>
+                    <div>{formatMarketPrice(s.symbol, s.predicted_price)}</div>
                     <div style={{ color: targetPct === null ? '#475569' : targetPct >= 0 ? '#10B981' : '#EF4444', fontSize: 10, marginTop: 2 }}>
                       {targetPct === null ? '—' : `${targetPct >= 0 ? '+' : ''}${targetPct.toFixed(2)}%`}
                     </div>
@@ -192,7 +191,7 @@ export default function SignalsTable({ stocks, selected, onSelect }: { stocks: S
                       background: isActive ? (isBull ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)') : 'rgba(71,85,105,0.2)',
                       color: isActive ? (isBull ? '#10B981' : '#EF4444') : '#64748B',
                       border: `1px solid ${isActive ? (isBull ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)') : 'rgba(71,85,105,0.3)'}`,
-                    }}>{isActive ? 'Active' : 'Hold'}</span>
+                    }}>{s.experimental_signal === s.prediction ? 'Experimental' : isActive ? 'Active' : 'Hold'}</span>
                   </td>
                 </tr>
               );

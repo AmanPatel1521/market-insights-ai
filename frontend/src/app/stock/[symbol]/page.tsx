@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import StockDetailClientWrapper from './StockDetailClientWrapper';
+import { displaySymbol } from '@/lib/marketSymbols';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
 
@@ -19,9 +20,9 @@ async function getStockDetail(symbol: string) {
 
 export async function generateMetadata(props: { params: Promise<{ symbol: string }> }): Promise<Metadata> {
   const { symbol } = await props.params;
-  const clean = symbol.replace('.NS', '').replace('.BO', '');
+  const clean = displaySymbol(symbol);
   return {
-    title: `${clean} — Stock Analysis`,
+    title: `${clean} — Market Analysis`,
     description: `AI-powered technical analysis and price prediction for ${clean}`,
   };
 }

@@ -8,11 +8,19 @@ class Stock(BaseModel):
     price: float
     change: float            # raw float; format as % only in the UI layer
     prediction: str
+    experimental_signal: Optional[str] = None
+    experimental_cutoff: Optional[float] = None
     predicted_price: Optional[float] = None
     predicted_date: Optional[str] = None
     predicted_change_pct: Optional[float] = None
     news_sentiment: Optional[float] = None
     news_matches: Optional[int] = None
+    price_date: Optional[str] = None
+    snapshot_time: Optional[int] = None  # Milliseconds when the history request started
+    quote_time: Optional[int] = None     # Milliseconds from Yahoo's quote, when available
+    quote_open: Optional[float] = None
+    quote_high: Optional[float] = None
+    quote_low: Optional[float] = None
 
 class HistoricalDataPoint(BaseModel):
     date: str
@@ -46,6 +54,9 @@ class StockDetail(Stock):
     historical_data: List[HistoricalDataPoint]
 
 class ImagePredictionResponse(BaseModel):
+    source: str
+    gemini_status: Optional[str] = None
+    rationale: Optional[str] = None
     prediction: str
     entry_price: Optional[float] = None
     exit_price: Optional[float] = None

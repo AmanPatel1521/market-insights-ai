@@ -16,22 +16,22 @@ import {
   useState,
   ReactNode,
 } from 'react';
+import { latestStock, MarketStock, uniqueDashboardSymbols } from '@/lib/marketSymbols';
 
 interface StockWSContextValue {
   /** Whether the WebSocket is currently connected */
   connected: boolean;
-  /** The most recent raw MessageEvent from the server, or null before first message */
-  lastMessage: MessageEvent | null;
+  quotes: ReadonlyMap<string, MarketStock>;
 }
 
 const StockWSContext = createContext<StockWSContextValue>({
   connected: false,
-  lastMessage: null,
+  quotes: new Map(),
 });
 
 export function StockWSProvider({ children }: { children: ReactNode }) {
   const [connected, setConnected] = useState(false);
-  const [lastMessage, setLastMessage] = useState<MessageEvent | null>(null);
+  const [quotes, setQuotes] = useState(new Map<string, MarketStock>());
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
@@ -59,7 +59,17 @@ export function StockWSProvider({ children }: { children: ReactNode }) {
           if (!unmounted) setConnected(false);
         };
         ws.onmessage = (event) => {
-          if (!unmounted) setLastMessage(event);
+          if (unmounted || wsRef.current !== ws) return;
+          try {
+            const rows = uniqueDashboardSymbols(JSON.parse(event.data) as MarketStock[]);
+            setQuotes(previous => {
+              const next = new Map(previous);
+              for (const row of rows) next.set(row.symbol, latestStock(next.get(row.symbol), row));
+              return next;
+            });
+          } catch (err) {
+            console.error('[StockWS] Invalid update', err);
+          }
         };
       } catch (err) {
         console.error('[StockWS] Failed to construct WebSocket URL:', err);
@@ -76,7 +86,7 @@ export function StockWSProvider({ children }: { children: ReactNode }) {
   }, []); // Runs once on mount — single connection for the app lifetime
 
   return (
-    <StockWSContext.Provider value={{ connected, lastMessage }}>
+    <StockWSContext.Provider value={{ connected, quotes }}>
       {children}
     </StockWSContext.Provider>
   );

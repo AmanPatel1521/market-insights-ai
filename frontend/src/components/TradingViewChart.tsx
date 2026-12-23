@@ -1,7 +1,8 @@
 'use client';
 
-import { createChart, ColorType, Time, SeriesMarker } from 'lightweight-charts';
+import { createChart, ColorType, Time, SeriesMarker, ISeriesApi } from 'lightweight-charts';
 import { useEffect, useRef } from 'react';
+import type { MarketStock } from '@/lib/marketSymbols';
 
 interface ChartData {
   time: Time;
@@ -26,6 +27,7 @@ export interface ChartMarker {
 
 interface TradingViewChartProps {
   data: CandlestickData[];
+  quote?: MarketStock | null;
   markers?: ChartMarker[];
   rsiData?: ChartData[];
   macdData?: ChartData[];
@@ -70,6 +72,7 @@ interface TradingViewChartProps {
 export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
   const {
     data,
+    quote,
     markers,
     rsiData,
     macdData,
@@ -99,6 +102,8 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
   } = props;
 
   const chartContainerRef = useRef<HTMLDivElement>(null);
+  const series = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const lastBar = useRef<CandlestickData | undefined>(undefined);
 
   useEffect(() => {
     if (!chartContainerRef.current || !data.length) return;
@@ -123,6 +128,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
       timeScale: {
         borderColor: 'rgba(59, 130, 246, 0.1)',
         timeVisible: true,
+        rightOffset: 5,
       },
       rightPriceScale: {
         borderColor: 'rgba(59, 130, 246, 0.1)',
@@ -137,6 +143,9 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
     };
 
     const candlestickSeries = chart.addCandlestickSeries({
+      priceFormat: data[data.length - 1].close < 1
+        ? { type: 'price', precision: 4, minMove: 0.0001 }
+        : { type: 'price', precision: 2, minMove: 0.01 },
       upColor: '#10B981',
       downColor: '#EF4444',
       borderDownColor: '#EF4444',
@@ -144,7 +153,10 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
       wickDownColor: '#EF4444',
       wickUpColor: '#10B981',
     });
-    candlestickSeries.setData(data);
+    // Lightweight Charts normalizes ISO dates in place. Preserve our day keys.
+    candlestickSeries.setData(data.map(bar => ({ ...bar })));
+    series.current = candlestickSeries;
+    lastBar.current = data[data.length - 1];
 
     // BUY/SELL AI signal markers
     if (markers && markers.length > 0) {
@@ -172,27 +184,38 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
       if (ema12Data?.length) chart.addLineSeries({ color: '#4CAF50', lineWidth: 1 }).setData(ema12Data);
       if (ema26Data?.length) chart.addLineSeries({ color: '#FF9800', lineWidth: 1 }).setData(ema26Data);
     }
-    if (visibleIndicators.rsi) {
-      if (rsiData?.length) chart.addLineSeries({ color: '#FFC107', lineWidth: 2 }).setData(rsiData);
-    }
-    if (visibleIndicators.macd) {
-      if (macdData?.length) chart.addLineSeries({ color: '#2196F3', lineWidth: 2 }).setData(macdData);
-      if (macdSignalData?.length) chart.addLineSeries({ color: '#F44336', lineWidth: 2 }).setData(macdSignalData);
+    // Oscillators have different units. Keep each on its own scale below price.
+    const oscillators = [
+      { id: 'rsi', lines: [[rsiData, '#FFC107']] },
+      { id: 'macd', lines: [[macdData, '#2196F3'], [macdSignalData, '#F44336']] },
+      { id: 'stoch', lines: [[stochKData, '#CDDC39'], [stochDData, '#FFEB3B']] },
+      { id: 'adx', lines: [[adxData, '#D8A891']] },
+      { id: 'cci', lines: [[cciData, '#CCC']] },
+    ] as const;
+    const enabled = oscillators.filter(item => visibleIndicators[item.id] && item.lines.some(([points]) => points?.length));
+    if (enabled.length) {
+      const paneHeight = 94;
+      const total = height + enabled.length * paneHeight;
+      chart.applyOptions({ height: total });
+      chart.priceScale('right').applyOptions({ scaleMargins: { top: 0.07, bottom: (total - height + 20) / total } });
+      enabled.forEach(({ id, lines }, index) => {
+        lines.forEach(([points, color], lineIndex) => {
+          if (!points?.length) return;
+          chart.addLineSeries({
+            priceScaleId: id, color, lineWidth: 1, priceLineVisible: false,
+            title: lineIndex ? '' : id.toUpperCase(), lastValueVisible: !lineIndex,
+          }).setData(points);
+        });
+        chart.priceScale(id).applyOptions({ scaleMargins: {
+          top: (height + index * paneHeight + 8) / total,
+          bottom: ((enabled.length - index - 1) * paneHeight + 10) / total,
+        } });
+      });
     }
     if (visibleIndicators.bb) {
       if (bbUpperData?.length) chart.addLineSeries({ color: 'rgba(0,188,212,0.6)', lineWidth: 1 }).setData(bbUpperData);
       if (bbMiddleData?.length) chart.addLineSeries({ color: 'rgba(0,150,136,0.6)', lineWidth: 1 }).setData(bbMiddleData);
       if (bbLowerData?.length) chart.addLineSeries({ color: 'rgba(0,188,212,0.6)', lineWidth: 1 }).setData(bbLowerData);
-    }
-    if (visibleIndicators.stoch) {
-      if (stochKData?.length) chart.addLineSeries({ color: '#CDDC39', lineWidth: 2 }).setData(stochKData);
-      if (stochDData?.length) chart.addLineSeries({ color: '#FFEB3B', lineWidth: 2 }).setData(stochDData);
-    }
-    if (visibleIndicators.adx) {
-      if (adxData?.length) chart.addLineSeries({ color: '#795548', lineWidth: 2 }).setData(adxData);
-    }
-    if (visibleIndicators.cci) {
-      if (cciData?.length) chart.addLineSeries({ color: '#9E9E9E', lineWidth: 2 }).setData(cciData);
     }
     if (visibleIndicators.ichimoku) {
       if (ichimokuAData?.length) chart.addLineSeries({ color: '#607D8B', lineWidth: 1 }).setData(ichimokuAData);
@@ -206,10 +229,27 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = (props) => {
 
     return () => {
       resizeObserver.disconnect();
+      series.current = null;
       chart.remove();
     };
+  // Indicator arrays are derived from the same history as data.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, markers, visibleIndicators, props.colors, height]);
+  }, [data, markers, visibleIndicators, backgroundColor, textColor, height]);
+
+  useEffect(() => {
+    const day = quote?.price_date;
+    const previous = lastBar.current;
+    if (!series.current || !previous || !quote || !day || day < String(previous.time)) return;
+    const bar = previous.time === day ? previous : undefined;
+    const open = bar?.open ?? quote.quote_open ?? quote.price;
+    const current = {
+      time: day, open, close: quote.price,
+      high: Math.max(open, quote.price, bar?.high ?? open, quote.quote_high ?? open),
+      low: Math.min(open, quote.price, bar?.low ?? open, quote.quote_low ?? open),
+    };
+    series.current.update({ ...current });
+    lastBar.current = current;
+  }, [quote, data, markers, visibleIndicators, backgroundColor, textColor, height]);
 
   return <div ref={chartContainerRef} style={{ width: '100%' }} />;
 };

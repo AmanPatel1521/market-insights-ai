@@ -1,13 +1,9 @@
 'use client';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Stock } from '../DashboardClient';
+import { displaySymbol, formatMarketPrice } from '@/lib/marketSymbols';
 
-interface Prediction {
-  prediction: string;
-  entry_price: number | null;
-  exit_price: number | null;
-  symbol: string | null;
-}
+import { chartSource, providerNotice, type ChartForecast } from '@/lib/chartForecast';
 
 type MetricMode = 'bullish' | 'bearish' | 'all';
 type MoverMode = 'all' | 'gainers' | 'losers';
@@ -49,17 +45,8 @@ function targetPercent(stock: Stock) {
   return ((target - price) / price) * 100;
 }
 
-function cleanSymbol(symbol: string) {
-  return symbol.replace(/\.(NS|BO)$/, '');
-}
-
 function safeNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function formatCurrency(value: unknown, digits = 0) {
-  const numericValue = safeNumber(value);
-  return numericValue === null ? '—' : `₹${numericValue.toFixed(digits)}`;
 }
 
 function predColor(prediction: string) {
@@ -82,10 +69,12 @@ const controlStyle = {
 
 export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: RightPanelProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [pred, setPred] = useState<Prediction | null>(null);
+  const [pred, setPred] = useState<ChartForecast | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [metricMode, setMetricMode] = useState<MetricMode | null>('bullish');
@@ -102,6 +91,9 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
   }, [file]);
 
   const analyze = useCallback(async (f: File) => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     setError(null);
     setPred(null);
@@ -110,7 +102,7 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
     fd.append('file', f);
 
     try {
-      const res = await fetch(`${apiUrl}/api/predict_from_image`, { method: 'POST', body: fd });
+      const res = await fetch(`${apiUrl}/api/predict_from_image`, { method: 'POST', body: fd, signal: controller.signal });
       const body = await res.text();
 
       if (!res.ok) {
@@ -124,19 +116,23 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
         throw new Error(message);
       }
 
-      const data = JSON.parse(body) as Prediction;
+      const data = JSON.parse(body) as ChartForecast;
       if (!data.prediction) throw new Error('The image service returned an empty prediction.');
-      setPred(data);
+      if (!controller.signal.aborted) setPred(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to analyze this chart image.');
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Unable to analyze this chart image.');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, [apiUrl]);
 
   const handleFile = useCallback((f: File) => {
-    if (!f.type.startsWith('image/')) {
-      setError('Please upload an image file.');
+    request.current?.abort();
+    setLoading(false);
+    setPred(null);
+    setFile(null);
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type)) {
+      setError('Use a PNG, JPEG or WebP chart.');
       return;
     }
     if (f.size > 10 * 1024 * 1024) {
@@ -145,10 +141,11 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
     }
     setError(null);
     setFile(f);
-    analyze(f);
-  }, [analyze]);
+  }, []);
 
   const clearFile = useCallback(() => {
+    request.current?.abort();
+    setLoading(false);
     setFile(null);
     setPred(null);
     setError(null);
@@ -203,15 +200,18 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
   const metricCards: { id: MetricMode; label: string; value: string; sub: string; color: string; list: Stock[] }[] = [
     { id: 'bullish', label: 'Bullish Signals', value: `${bullCount}`, sub: `${bullPct}% of tracked`, color: '#10B981', list: bullishStocks },
     { id: 'bearish', label: 'Bearish Signals', value: `${bearCount}`, sub: `${bearPct}% of tracked`, color: '#EF4444', list: bearishStocks },
-    { id: 'all', label: 'Total Tracked', value: `${stocks.length}`, sub: 'NSE + BSE equities', color: '#3B82F6', list: activeStocks },
+    { id: 'all', label: 'Total Tracked', value: `${stocks.length}`, sub: 'NSE, crypto & gold', color: '#3B82F6', list: activeStocks },
   ];
 
   const pickMetric = useCallback((mode: MetricMode, list: Stock[]) => {
-    setMetricMode(prev => (prev === mode ? null : mode));
+    setMetricMode(mode);
     if (list[0]) onSelectStock(list[0]);
   }, [onSelectStock]);
 
   const isLong = pred?.prediction === 'Long';
+  const isHold = pred?.prediction === 'Hold';
+  const notice = providerNotice(pred?.gemini_status);
+  const predictionSymbol = pred?.symbol || selected?.symbol || '';
   const pnl = pred?.entry_price && pred?.exit_price
     ? ((pred.exit_price - pred.entry_price) / pred.entry_price * 100).toFixed(2)
     : null;
@@ -225,7 +225,9 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
         <div
           role="button"
           tabIndex={0}
-          onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && !loading) inputRef.current?.click(); }}
+          aria-label="Upload chart image"
+          onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && !loading) { e.preventDefault(); inputRef.current?.click(); } }}
+          onPaste={e => { const f = e.clipboardData.files[0]; if (f) handleFile(f); }}
           onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
           onDragLeave={() => setIsDragging(false)}
           onDrop={e => {
@@ -245,7 +247,8 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
           <input
             ref={inputRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp"
+            onClick={e => e.stopPropagation()}
             style={{ display: 'none' }}
             onChange={e => {
               const nextFile = e.target.files?.[0];
@@ -255,7 +258,7 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
           />
           {preview ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={preview} alt="Uploaded chart preview" style={{ width: '100%', borderRadius: 8, display: 'block', maxHeight: 120, objectFit: 'cover' }} />
+            <img src={preview} alt="Uploaded chart preview" style={{ width: '100%', borderRadius: 8, display: 'block', maxHeight: 120, objectFit: 'contain' }} />
           ) : (
             <>
               <div style={{ color: '#94A3B8', fontSize: 13, fontWeight: 700, marginBottom: 4 }}>Upload chart image</div>
@@ -297,34 +300,37 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
           </div>
         )}
 
-        {error && <div style={{ color: '#F87171', fontSize: 12, marginTop: 8, lineHeight: 1.4 }}>{error}</div>}
+        {error && <div role="alert" style={{ color: '#F87171', fontSize: 12, marginTop: 8, lineHeight: 1.4 }}>{error}</div>}
 
         {pred && (
           <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
             <div style={{
               padding: '10px 14px', borderRadius: 8, fontWeight: 700, fontSize: 14, textAlign: 'center',
-              background: isLong ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)',
-              color: isLong ? '#10B981' : '#EF4444',
+              background: isHold ? '#F59E0B18' : isLong ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)',
+              color: isHold ? '#FBBF24' : isLong ? '#10B981' : '#EF4444',
               border: `1px solid ${isLong ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)'}`,
             }}>
-              {isLong ? 'LONG' : 'SHORT'} Signal
+              {pred.prediction.toUpperCase()} Signal
               {pred.symbol && <span style={{ marginLeft: 8, fontSize: 12, opacity: 0.8 }}>· {pred.symbol}</span>}
             </div>
+            <span style={{color:'#CBD5E1', fontSize:12}}>{chartSource[pred.source]}</span>
+            {pred.rationale && <span style={{color:'#CBD5E1', fontSize:12, overflowWrap:'anywhere'}}>{pred.rationale}</span>}
+            {notice && <span style={{color:'#FBBF24', fontSize:12}}>{notice}</span>}
             {pred.entry_price && (
               <div style={{ display: 'flex', justifyContent: 'space-between', background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.15)', borderRadius: 8, padding: '8px 12px' }}>
-                <span style={{ color: '#64748B', fontSize: 12 }}>Entry</span>
-                <span style={{ fontFamily: 'monospace', color: '#10B981', fontWeight: 700 }}>₹{pred.entry_price.toFixed(2)}</span>
+                <span style={{ color: '#94A3B8', fontSize: 12 }}>{pred.source === 'vision' ? 'Chart close' : 'Market price'}</span>
+                <span style={{ fontFamily: 'monospace', color: '#10B981', fontWeight: 700 }}>{formatMarketPrice(predictionSymbol, pred.entry_price)}</span>
               </div>
             )}
             {pred.exit_price && (
               <div style={{ display: 'flex', justifyContent: 'space-between', background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.15)', borderRadius: 8, padding: '8px 12px' }}>
                 <span style={{ color: '#64748B', fontSize: 12 }}>Target</span>
-                <span style={{ fontFamily: 'monospace', color: '#F87171', fontWeight: 700 }}>₹{pred.exit_price.toFixed(2)}</span>
+                <span style={{ fontFamily: 'monospace', color: '#F87171', fontWeight: 700 }}>{formatMarketPrice(predictionSymbol, pred.exit_price)}</span>
               </div>
             )}
             {pnl && (
               <div style={{ textAlign: 'center', fontSize: 12, color: parseFloat(pnl) >= 0 ? '#10B981' : '#EF4444', fontWeight: 700 }}>
-                Est. P&L: {parseFloat(pnl) >= 0 ? '+' : ''}{pnl}%
+                Target change {parseFloat(pnl) >= 0 ? '+' : ''}{pnl}%
               </div>
             )}
           </div>
@@ -358,7 +364,7 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
 
           {metricMode && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 270, overflowY: 'auto', paddingRight: 2 }}>
-              {metricStocks.slice(0, 12).map(stock => {
+              {metricStocks.map(stock => {
                 const isSelected = selected?.symbol === stock.symbol;
                 return (
                   <button
@@ -374,12 +380,12 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
                     }}
                   >
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ color: '#F1F5F9', fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cleanSymbol(stock.symbol)}</div>
+                      <div style={{ color: '#F1F5F9', fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{displaySymbol(stock.symbol)}</div>
                       <div style={{ color: '#475569', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{stock.name}</div>
                     </div>
                     <div style={{ textAlign: 'right' }}>
                       <div style={{ color: predColor(stock.prediction), fontSize: 11, fontWeight: 700 }}>{stock.prediction}</div>
-                      <div style={{ color: '#94A3B8', fontSize: 11, fontFamily: 'JetBrains Mono,monospace' }}>{formatCurrency(stock.price)}</div>
+                      <div style={{ color: '#94A3B8', fontSize: 11, fontFamily: 'JetBrains Mono,monospace' }}>{formatMarketPrice(stock.symbol, stock.price)}</div>
                     </div>
                   </button>
                 );
@@ -419,7 +425,7 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {movers.length === 0 ? (
-            <div style={{ color: '#334155', fontSize: 12, textAlign: 'center', padding: '16px 0' }}>Loading...</div>
+            <div style={{ color: '#94A3B8', fontSize: 12, textAlign: 'center', padding: '16px 0' }}>{stocks.length ? 'No matching movers' : 'Loading...'}</div>
           ) : movers.map(stock => {
             const pct = changePercent(stock) ?? 0;
             const isUp = pct >= 0;
@@ -443,11 +449,11 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
                   display: 'flex', alignItems: 'center', justifyContent: 'center',
                   fontSize: 12, fontWeight: 800, color: isUp ? '#10B981' : '#EF4444',
                 }}>
-                  {cleanSymbol(stock.symbol).slice(0, 2)}
+                  {displaySymbol(stock.symbol).slice(0, 2)}
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ color: '#F1F5F9', fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {cleanSymbol(stock.symbol)}
+                    {displaySymbol(stock.symbol)}
                   </div>
                   <div style={{ color: '#475569', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{stock.name.slice(0, 20)}</div>
                 </div>

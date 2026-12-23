@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, DragEvent, ClipboardEvent, useEffect, useCallback } from 'react';
+import { formatMarketPrice, displaySymbol } from '@/lib/marketSymbols';
+import { chartSource, providerNotice, type ChartForecast } from '@/lib/chartForecast';
 import Image from 'next/image';
 import NextLink from 'next/link';
 import {
@@ -12,19 +14,13 @@ import CloudUploadIcon from '@mui/icons-material/CloudUpload';
 import AutoGraphIcon from '@mui/icons-material/AutoGraph';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
+import RemoveIcon from '@mui/icons-material/Remove';
 import ContentPasteIcon from '@mui/icons-material/ContentPaste';
 import theme from '@/components/theme';
 
 /** Maximum upload size — enforced client-side before sending to server */
 const MAX_FILE_SIZE_MB = 10;
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
-
-interface Prediction {
-  prediction: 'Long' | 'Short';
-  entry_price: number | null;
-  exit_price: number | null;
-  symbol: string | null;
-}
 
 function PriceLine({ label, value, accent }: { label: string; value: string; accent: string }) {
   return (
@@ -51,7 +47,7 @@ function PriceLine({ label, value, accent }: { label: string; value: string; acc
 export default function PredictPage() {
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [prediction, setPrediction] = useState<Prediction | null>(null);
+  const [prediction, setPrediction] = useState<ChartForecast | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -64,7 +60,7 @@ export default function PredictPage() {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  const handlePredict = useCallback(async (fileToPredict: File) => {
+  const handlePredict = useCallback(async (fileToPredict: File, signal: AbortSignal) => {
     setLoading(true);
     setError(null);
     setPrediction(null);
@@ -76,27 +72,34 @@ export default function PredictPage() {
       const res = await fetch(`${API_URL}/api/predict_from_image`, {
         method: 'POST',
         body: formData,
+        signal,
       });
       if (!res.ok) {
         const errorData = await res.json();
         throw new Error(errorData.detail || 'Failed to get prediction');
       }
       const data = await res.json();
-      setPrediction(data);
+      if (!signal.aborted) setPrediction(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'An unknown error occurred');
+      if (!signal.aborted) setError(err instanceof Error ? err.message : 'An unknown error occurred');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, []); // no external deps — uses only stable setters
 
   useEffect(() => {
-    if (file) handlePredict(file);
+    if (!file) return;
+    const controller = new AbortController();
+    handlePredict(file, controller.signal);
+    return () => controller.abort();
   }, [file, handlePredict]); // handlePredict is stable (useCallback)
 
   const handleFileChange = (selectedFile: File) => {
-    if (!selectedFile.type.startsWith('image/')) {
-      setError('Please upload an image file.');
+    setPrediction(null);
+    setFile(null);
+    setLoading(false);
+    if (!['image/png','image/jpeg','image/webp'].includes(selectedFile.type)) {
+      setError('Use a PNG, JPEG or WebP chart.');
       return;
     }
     if (selectedFile.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
@@ -123,6 +126,21 @@ export default function PredictPage() {
   };
 
   const isLong = prediction?.prediction === 'Long';
+  const isHold = prediction?.prediction === 'Hold';
+  const notice = providerNotice(prediction?.gemini_status);
+  const pasteImage = async () => {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find(mime => mime.startsWith('image/'));
+        if (!type) continue;
+        handleFileChange(new File([await item.getType(type)], 'clipboard.png', { type }));
+        return;
+      }
+      setError('No image found on the clipboard.');
+    } catch {
+      setError('Clipboard access unavailable. Paste into the upload area or choose a file.');
+    }
+  };
   const pnl = prediction?.entry_price && prediction?.exit_price
     ? ((prediction.exit_price - prediction.entry_price) / prediction.entry_price * 100).toFixed(2)
     : null;
@@ -152,7 +170,8 @@ export default function PredictPage() {
           <Tooltip title="Back to Market">
             <IconButton
               component={NextLink}
-              href="/"
+              href="/markets"
+              aria-label="Back to Market"
               sx={{
                 color: '#64748B', borderRadius: '10px', border: '1px solid rgba(59,130,246,0.15)',
                 '&:hover': { color: '#3B82F6', background: 'rgba(59,130,246,0.08)', borderColor: 'rgba(59,130,246,0.35)' },
@@ -177,7 +196,7 @@ export default function PredictPage() {
                 AI Chart Prediction
               </Typography>
               <Typography variant="caption" sx={{ color: '#475569', fontSize: '0.65rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                Powered by Gemini Vision
+                Market Insights
               </Typography>
             </Box>
           </Box>
@@ -216,7 +235,7 @@ export default function PredictPage() {
             </Box>
           </Typography>
           <Typography variant="body1" sx={{ color: '#64748B', maxWidth: 520, mx: 'auto' }}>
-            Gemini Vision analyzes your stock chart and identifies patterns to suggest trade direction, entry, and exit prices.
+            Chart analysis and five-session market forecasts
           </Typography>
         </Box>
 
@@ -291,10 +310,15 @@ export default function PredictPage() {
                   }}
                 >
                   Upload File
-                  <input type="file" hidden onChange={(e) => e.target.files && handleFileChange(e.target.files[0])} accept="image/*" />
+                  <input type="file" hidden onChange={e => {
+                    const next = e.currentTarget.files?.[0];
+                    if (next) handleFileChange(next);
+                    e.currentTarget.value = '';
+                  }} accept="image/jpeg,image/png,image/webp" />
                 </Button>
-                <Tooltip title="Click here, then Ctrl+V to paste">
+                <Tooltip title="Paste image from clipboard">
                   <Button
+                    onClick={pasteImage}
                     variant="outlined"
                     startIcon={<ContentPasteIcon />}
                     sx={{ px: 3, py: 1.1, borderColor: 'rgba(59,130,246,0.3)', color: '#64748B' }}
@@ -324,7 +348,6 @@ export default function PredictPage() {
                 <CircularProgress size={24} sx={{ color: '#F97316', flexShrink: 0 }} />
                 <Box>
                   <Typography variant="body2" sx={{ color: '#F1F5F9', fontWeight: 500 }}>Analyzing your chart…</Typography>
-                  <Typography variant="caption" sx={{ color: '#475569' }}>Gemini Vision is reading patterns and price levels</Typography>
                 </Box>
               </Box>
             )}
@@ -373,48 +396,53 @@ export default function PredictPage() {
                 }}
               >
                 {/* Symbol + direction */}
-                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 3 }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 3 }}>
                   <Box>
                     <Typography variant="caption" sx={{ color: '#475569', textTransform: 'uppercase', letterSpacing: '0.07em', fontSize: '0.68rem' }}>
                       Detected Symbol
                     </Typography>
                     <Typography variant="h5" sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: '#F1F5F9', lineHeight: 1.1 }}>
-                      {prediction.symbol || 'N/A'}
+                      {prediction.symbol ? displaySymbol(prediction.symbol) : 'N/A'}
                     </Typography>
                   </Box>
                   <Box
                     sx={{
                       display: 'flex', alignItems: 'center', gap: 1,
                       px: 2.5, py: 1.25, borderRadius: '12px',
-                      background: isLong ? 'rgba(16,185,129,0.18)' : 'rgba(239,68,68,0.18)',
+                      background: isHold ? '#F59E0B18' : isLong ? 'rgba(16,185,129,0.18)' : 'rgba(239,68,68,0.18)',
                       border: `1px solid ${isLong ? 'rgba(52,211,153,0.35)' : 'rgba(248,113,113,0.35)'}`,
                     }}
                   >
-                    {isLong
+                    {isHold ? <RemoveIcon sx={{color:'#FBBF24'}}/> : isLong
                       ? <TrendingUpIcon sx={{ fontSize: 22, color: '#10B981' }} />
                       : <TrendingDownIcon sx={{ fontSize: 22, color: '#EF4444' }} />
                     }
-                    <Typography variant="h5" sx={{ fontWeight: 800, color: isLong ? '#10B981' : '#EF4444', fontSize: '1.3rem' }}>
+                    <Typography variant="h5" sx={{ fontWeight: 800, color: isHold ? '#FBBF24' : isLong ? '#10B981' : '#EF4444', fontSize: '1.3rem' }}>
                       {prediction.prediction}
                     </Typography>
                   </Box>
                 </Box>
 
                 {/* Price lines */}
+                <Typography sx={{color:'#CBD5E1', mb:1}}>{chartSource[prediction.source]}</Typography>
+                {prediction.rationale && (
+                  <Typography variant="body2" sx={{color:'#CBD5E1', overflowWrap:'anywhere', mb:1}}>{prediction.rationale}</Typography>
+                )}
+                {notice && <Typography variant="body2" sx={{color:'#FBBF24', mb:2}}>{notice}</Typography>}
                 <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
                   <PriceLine
-                    label="Entry Price"
-                    value={prediction.entry_price ? `₹${prediction.entry_price.toFixed(2)}` : 'N/A'}
+                    label={prediction.source === 'vision' ? 'Chart close' : 'Market Price'}
+                    value={formatMarketPrice(prediction.symbol ?? '', prediction.entry_price)}
                     accent={isLong ? '#10B981' : '#EF4444'}
                   />
                   <PriceLine
-                    label="Exit Price"
-                    value={prediction.exit_price ? `₹${prediction.exit_price.toFixed(2)}` : 'N/A'}
+                    label="Target Price"
+                    value={formatMarketPrice(prediction.symbol ?? '', prediction.exit_price)}
                     accent={isLong ? '#3B82F6' : '#F87171'}
                   />
                   {pnl && (
                     <PriceLine
-                      label="Estimated P&L"
+                      label="Target Change"
                       value={`${Number(pnl) >= 0 ? '+' : ''}${pnl}%`}
                       accent={Number(pnl) >= 0 ? '#10B981' : '#EF4444'}
                     />

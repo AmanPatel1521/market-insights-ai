@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, useMemo } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Box, Typography, Paper, Chip, ThemeProvider, Tooltip, IconButton, Container,
 } from '@mui/material';
@@ -14,6 +14,7 @@ import { TradingViewChart } from './TradingViewChart';
 import theme from './theme';
 import { ChartData, CandlestickData } from '../types/chart';
 import { useStockWS } from '@/contexts/StockWSContext';
+import { displaySymbol, formatMarketPrice, latestStock, marketLabel, MarketStock, priceSource } from '@/lib/marketSymbols';
 
 interface HistoricalDataPoint {
   date: string; open: number; high: number; low: number; close: number; volume: number;
@@ -23,9 +24,8 @@ interface HistoricalDataPoint {
   ichimoku_a?: number; ichimoku_b?: number; ichimoku_base_line?: number; ichimoku_conversion_line?: number;
 }
 
-export interface StockDetailData {
-  symbol: string; name: string; price: number; change: number; prediction: string;
-  predicted_price?: number; predicted_date?: string; historical_data: HistoricalDataPoint[];
+export interface StockDetailData extends MarketStock {
+  historical_data: HistoricalDataPoint[];
 }
 
 interface StockDetailClientProps { stock: StockDetailData | null; }
@@ -96,31 +96,32 @@ function StatCard({ label, value, subValue, accent }: { label: string; value: st
 }
 
 export default function StockDetailClient({ stock: initialStock }: StockDetailClientProps) {
-  const [stock, setStock] = useState<StockDetailData | null>(initialStock);
   const [visibleIndicators, setVisibleIndicators] = useState<Record<IndicatorKey, boolean>>({
     rsi: false, macd: false, sma: false, ema: false, bb: false,
     stoch: false, adx: false, cci: false, ichimoku: false,
   });
   const router = useRouter();
-  // Stable ref — doesn't change on every price update, so WS effect runs once only
-  const symbolRef = useRef(initialStock?.symbol);
-
-  useEffect(() => { setStock(initialStock); symbolRef.current = initialStock?.symbol; }, [initialStock]);
-
-  // ── Use shared WS context (no local socket) ───────────────────────────────
-  const { lastMessage } = useStockWS();
+  const backPath = useSearchParams().get('from') === 'markets' ? '/markets' : '/dashboard';
+  const { quotes } = useStockWS();
+  const stock = initialStock ? latestStock(quotes.get(initialStock.symbol), initialStock) : null;
+  const snapshotTime = stock?.snapshot_time;
   useEffect(() => {
-    if (!lastMessage || !symbolRef.current) return;
-    const updated: StockDetailData[] = JSON.parse(lastMessage.data);
-    const found = updated.find(s => s.symbol === symbolRef.current);
-    if (found) setStock(prev => prev ? { ...prev, price: found.price, change: found.change, prediction: found.prediction } : prev);
-  }, [lastMessage]);
+    if (snapshotTime && snapshotTime > (initialStock?.snapshot_time ?? 0)) router.refresh();
+  }, [snapshotTime, initialStock?.snapshot_time, router]);
 
-  if (!stock) {
+  const history = initialStock?.historical_data;
+  const ohlcData = useMemo<CandlestickData[]>(() => (history ?? []).map(d => ({
+    time: d.date, open: d.open, high: d.high, low: d.low, close: d.close,
+  })), [history]);
+
+  if (!stock || !history) {
     return (
       <ThemeProvider theme={theme}>
         <Container maxWidth="lg" sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
-          <Typography variant="h4" color="error">Stock not found</Typography>
+          <Box sx={{textAlign:'center'}}>
+            <Typography variant="h5" color="error">Stock data unavailable</Typography>
+            <a href={backPath}>Back to Market</a>
+          </Box>
         </Container>
       </ThemeProvider>
     );
@@ -135,15 +136,11 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
   const PredIcon = predStyle.Icon;
 
   const makeChartData = (field: keyof HistoricalDataPoint) =>
-    stock.historical_data.reduce<ChartData[]>((acc, d) => {
+    history.reduce<ChartData[]>((acc, d) => {
       const val = d[field];
       if (typeof val === 'number' && !isNaN(val)) acc.push({ time: d.date, value: val });
       return acc;
     }, []);
-
-  const ohlcData: CandlestickData[] = stock.historical_data.map(d => ({
-    time: d.date, open: d.open, high: d.high, low: d.low, close: d.close,
-  }));
 
   return (
     <ThemeProvider theme={theme}>
@@ -166,7 +163,8 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
         <Box sx={{ maxWidth: 1440, mx: 'auto', px: { xs: 2, md: 4 }, py: 1.5, display: 'flex', alignItems: 'center', gap: 2 }}>
           <Tooltip title="Back to Market">
             <IconButton
-              onClick={() => router.back()}
+              aria-label="Back to Market"
+              onClick={() => router.push(backPath)}
               sx={{
                 color: '#64748B', borderRadius: '10px', border: '1px solid rgba(59,130,246,0.15)',
                 '&:hover': { color: '#3B82F6', background: 'rgba(59,130,246,0.08)', borderColor: 'rgba(59,130,246,0.35)' },
@@ -188,10 +186,10 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
             </Box>
             <Box>
               <Typography variant="h6" sx={{ fontWeight: 700, color: '#F1F5F9', fontSize: '0.95rem', lineHeight: 1.1 }}>
-                {stock.symbol.replace('.NS', '').replace('.BO', '')}
+                {displaySymbol(stock.symbol)}
               </Typography>
               <Typography variant="caption" sx={{ color: '#475569', fontSize: '0.65rem' }}>
-                {stock.symbol.endsWith('.NS') ? 'NSE' : 'BSE'}
+                {marketLabel(stock.symbol)}
               </Typography>
             </Box>
           </Box>
@@ -239,13 +237,14 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 2, mb: 4 }}>
           <StatCard
             label="Current Price"
-            value={`₹${stock.price.toFixed(2)}`}
+            value={formatMarketPrice(stock.symbol, stock.price)}
+            subValue={priceSource(stock)}
             accent="#F1F5F9"
           />
           <StatCard
             label="Daily Change"
             value={`${isUp ? '+' : ''}${pct.toFixed(2)}%`}
-            subValue={`₹${Math.abs(stock.change).toFixed(2)} abs.`}
+            subValue={`${formatMarketPrice(stock.symbol, Math.abs(stock.change))} abs.`}
             accent={isUp ? '#10B981' : '#EF4444'}
           />
           <StatCard
@@ -255,7 +254,7 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
           />
           <StatCard
             label="Target Price"
-            value={stock.predicted_price ? `₹${stock.predicted_price.toFixed(2)}` : 'Calculating…'}
+            value={stock.predicted_price ? formatMarketPrice(stock.symbol, stock.predicted_price) : 'Calculating…'}
             subValue={stock.predicted_date ? `by ${stock.predicted_date}` : undefined}
             accent={
               stock.predicted_price
@@ -342,6 +341,7 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
           >
             <TradingViewChart
               data={ohlcData}
+              quote={stock}
               rsiData={makeChartData('rsi')}
               macdData={makeChartData('macd')}
               macdSignalData={makeChartData('macd_signal')}

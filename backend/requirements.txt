@@ -4,7 +4,9 @@ requests
 pandas
 numpy
 scikit-learn
-yfinance
+yfinance>=1.3.0,<2
+certifi
+protobuf>=5
 ta
 APScheduler
 python-multipart
@@ -13,6 +15,6 @@ Pillow
 google-genai
 holidays
 thefuzz
-websockets
+websockets>=13
 redis==5.0.1
 python-dotenv

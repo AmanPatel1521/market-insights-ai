@@ -2,14 +2,22 @@ import yfinance as yf
 import pandas as pd
 import traceback
 import asyncio
+import time
+import logging
+from datetime import date
+from functools import lru_cache
+from io import BytesIO
 from typing import Dict
 
-from data_processing import process_stock_data
-from models import Stock
-from news_sentiment import NewsSignal, evaluate_news_signal, fetch_verified_market_news
+import requests
 
-STRONG_SIGNAL_PCT = 3.0
-ACTIONABLE_SIGNAL_PCT = 1.25
+from data_processing import (
+    ACTIONABLE_SIGNAL_PCT, PREDICTION_HORIZON_DAYS, STRONG_SIGNAL_PCT,
+    get_future_calendar_day, model_for_symbol, process_stock_data,
+)
+from models import Stock
+from market_context import attach_context, benchmark_symbols
+from news_sentiment import NewsSignal, evaluate_news_signal, fetch_verified_market_news
 
 PREDICTION_STEPS = ["Strong Sell", "Sell", "Hold", "Buy", "Strong Buy"]
 
@@ -18,6 +26,18 @@ def predicted_change_pct(current_price: float, predicted_price: float | None) ->
     if predicted_price is None or current_price == 0:
         return None
     return ((predicted_price - current_price) / current_price) * 100
+
+
+def signal_at_quote(prediction: str, pct_change: float | None, threshold: float = ACTIONABLE_SIGNAL_PCT) -> str:
+    """A quote can reduce a signal's strength, but cannot create or reverse one."""
+    if prediction == "Hold" or pct_change is None:
+        return "Hold"
+    remaining = pct_change if prediction.endswith("Buy") else -pct_change
+    if remaining < threshold:
+        return "Hold"
+    if remaining < STRONG_SIGNAL_PCT:
+        return prediction.removeprefix("Strong ")
+    return prediction
 
 
 def shift_prediction(prediction: str, steps: int) -> str:
@@ -73,6 +93,48 @@ def extract_symbol_history(downloaded_data: pd.DataFrame, symbol: str, symbol_co
 
     return downloaded_data.copy()
 
+
+@lru_cache(maxsize=8)
+def _nse_closes(day: date, refresh_window: int) -> dict[str, float]:
+    """One archive request per session per refresh window, even on failure."""
+    url = f"https://archives.nseindia.com/products/content/sec_bhavdata_full_{day:%d%m%Y}.csv"
+    try:
+        response = requests.get(url, timeout=6)
+        response.raise_for_status()
+        data = pd.read_csv(BytesIO(response.content), skipinitialspace=True,
+                           usecols=["SYMBOL", "SERIES", "DATE1", "CLOSE_PRICE"])
+        dates = pd.to_datetime(data["DATE1"], format="%d-%b-%Y", errors="coerce")
+        equities = data.loc[(data["SERIES"] == "EQ") & (dates == pd.Timestamp(day))]
+        equities = equities.drop_duplicates("SYMBOL", keep=False).set_index("SYMBOL")
+        prices = pd.to_numeric(equities["CLOSE_PRICE"], errors="coerce")
+        return prices[prices > 0].to_dict()
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        logging.getLogger(__name__).warning("NSE closing file unavailable for %s: %s", day, exc)
+        return {}
+
+
+def complete_latest_bar(symbol: str, history: pd.DataFrame) -> pd.DataFrame:
+    """Repair only a missing final close, never historical gaps or complete bars."""
+    if not symbol.endswith(".NS") or history.empty:
+        return history
+    # Batch downloads may include extra dates belonging to other exchanges.
+    bars = history.dropna(how="all")
+    if bars.empty:
+        return history
+    row = bars.iloc[-1]
+    if pd.notna(row.get("Close")) or not all(row.get(k, 0) > 0 for k in ("Open", "High", "Low", "Volume")):
+        return history
+    stamp = bars.index[-1]
+    closes = _nse_closes(stamp.date(), int(time.time()) // 300)
+    price = closes.get(symbol.removesuffix(".NS"))
+    # The daily provider stores prices as floats; NSE publishes decimal rupees.
+    if price is None or not round(float(row["Low"]), 2) <= price <= round(float(row["High"]), 2):
+        return history
+    repaired = history.copy()
+    repaired.loc[stamp, "Close"] = price
+    return repaired
+
+
 async def get_multiple_daily_prices(symbols_map: dict[str, str]) -> Dict[str, Stock]:
     """
     Fetches live data for all symbols, processes it, and returns a map of Stock objects.
@@ -85,9 +147,12 @@ async def get_multiple_daily_prices(symbols_map: dict[str, str]) -> Dict[str, St
     try:
         news_items = await asyncio.to_thread(fetch_verified_market_news)
 
+        snapshot_time = int(time.time() * 1000)
+        indices = benchmark_symbols(symbols_list)
+        requested = symbols_list + indices
         live_hist_data = await asyncio.to_thread(
             yf.download,
-            symbols_list,
+            requested,
             period="2y",
             group_by='ticker',
             auto_adjust=False,
@@ -97,35 +162,48 @@ async def get_multiple_daily_prices(symbols_map: dict[str, str]) -> Dict[str, St
             print("ERROR: yfinance download returned no data for all symbols.")
             return {}
 
+        benchmarks = pd.DataFrame({
+            index: extract_symbol_history(live_hist_data, index, len(requested)).get("Close")
+            for index in indices
+        }, index=live_hist_data.index)
         for symbol, name in symbols_map.items():
             try:
-                hist = extract_symbol_history(live_hist_data, symbol, len(symbols_list))
-                
+                hist = extract_symbol_history(live_hist_data, symbol, len(requested))
                 if hist.empty or 'Close' not in hist.columns or hist['Close'].isnull().all():
                     print(f"WARNING: No valid data for {symbol} in yfinance batch response.")
                     continue
 
-                # Offload CPU-bound RandomForest training to a thread pool
-                # so FastAPI's async event loop is not blocked
+                hist = await asyncio.to_thread(complete_latest_bar, symbol, hist)
+                hist = attach_context(hist, symbol, benchmarks)
+                # Keep feature computation and training off the event loop.
                 processed_data = await asyncio.to_thread(
-                    process_stock_data, hist, predict_price_enabled=True
+                    process_stock_data, hist, model=model_for_symbol(symbol)
                 )
                 if processed_data is None:
                     print(f"ERROR: Failed to process data for {symbol}.")
                     continue
 
                 df, prediction, predicted_price, predicted_date = processed_data
+                if predicted_date and symbol.endswith("-USD"):
+                    predicted_date = get_future_calendar_day(df.index[-1], PREDICTION_HORIZON_DAYS).strftime("%Y-%m-%d")
                 current_price = df['Close'].iloc[-1]
                 pct_change = predicted_change_pct(current_price, predicted_price)
                 news_signal = evaluate_news_signal(symbol, name, news_items)
                 prediction = apply_news_confirmation(prediction, pct_change, news_signal)
+                extra = df.attrs.get("experimental_signal")
+                if extra and (prediction != "Hold" or apply_news_confirmation(extra, pct_change, news_signal) != extra):
+                    extra = None
                 
                 all_stocks_map[symbol] = Stock(
                     symbol=symbol,
                     name=name,
                     price=current_price,
+                    price_date=df.index[-1].strftime("%Y-%m-%d"),
+                    snapshot_time=snapshot_time,
                     change=df['Close'].iloc[-1] - df['Close'].iloc[-2] if len(df) > 1 else 0,
                     prediction=prediction,
+                    experimental_signal=extra,
+                    experimental_cutoff=df.attrs.get("experimental_cutoff") if extra else None,
                     predicted_price=predicted_price,
                     predicted_date=predicted_date,
                     predicted_change_pct=pct_change,
@@ -164,6 +242,7 @@ async def get_live_stock_detail_data(symbol: str) -> pd.DataFrame | None:
         if isinstance(hist.columns, pd.MultiIndex):
             hist.columns = hist.columns.droplevel(1)
 
+        hist = await asyncio.to_thread(complete_latest_bar, symbol, hist)
         # Offload CPU-bound indicator calculations to a thread pool
         processed_data = await asyncio.to_thread(
             process_stock_data, hist, predict_price_enabled=False
