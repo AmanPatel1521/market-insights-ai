@@ -12,7 +12,7 @@ export interface HistoricalPoint {
 }
 
 export interface ChartProps {
-  history: HistoricalPoint[];
+  chartData: ChartState;
   quote: MarketStock;
   sma?: boolean;
   onSmaChange?: (next: boolean) => void;
@@ -32,6 +32,33 @@ export const intervals = {
 } as const satisfies Record<string, Period>;
 
 export type Interval = keyof typeof intervals;
+
+export const intervalLabels: Record<Interval, string> = {
+  '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '1d': '1D', '1wk': '1W', '1mo': '1M',
+};
+
+export interface IntervalForecast {
+  interval: Interval;
+  horizon: number;
+  origin: string;
+  price: number;
+  predicted_price: number;
+  prediction: string;
+  threshold_pct: number;
+}
+
+export interface ChartState {
+  interval: Interval;
+  selectInterval: (value: Interval) => void;
+  bars: KLineData[];
+  failed: boolean;
+  retry: () => void;
+  signal: string;
+  target?: number;
+  horizon: string;
+  origin?: string;
+  change?: number;
+}
 
 export function chartBars(history: HistoricalPoint[]): KLineData[] {
   return history.map(({ date, ...bar }) => ({ ...bar, timestamp: Date.parse(date) }));

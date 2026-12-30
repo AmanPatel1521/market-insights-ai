@@ -11,6 +11,7 @@ import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import RemoveIcon from '@mui/icons-material/Remove';
 import CandlestickChartIcon from '@mui/icons-material/CandlestickChart';
 import { TradingViewChart } from './TradingViewChart';
+import { useChartBars } from './useChartBars';
 import theme from './theme';
 import type { HistoricalPoint } from '@/types/chart';
 import { useStockWS } from '@/contexts/StockWSContext';
@@ -83,6 +84,8 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
   }, [snapshotTime, initialStock?.snapshot_time, router]);
 
   const history = initialStock?.historical_data;
+  const chartData = useChartBars(stock, history);
+  const { interval, signal, target, horizon, change } = chartData;
   if (!stock || !history) {
     return (
       <ThemeProvider theme={theme}>
@@ -98,7 +101,7 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
 
   const pct = stock.price > 0 ? ((stock.change / (stock.price - stock.change)) * 100) : 0;
   const isUp = stock.change >= 0;
-  const predStyle = getPredictionStyle(stock.prediction);
+  const predStyle = getPredictionStyle(signal);
   const PredIcon = predStyle.Icon;
 
   return (
@@ -155,7 +158,7 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
           <Box sx={{ flex: 1 }} />
           <Chip
             icon={<PredIcon sx={{ fontSize: 14 }} />}
-            label={stock.prediction}
+            label={signal}
             size="small"
             sx={{
               background: predStyle.bg, color: predStyle.color,
@@ -207,23 +210,24 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
             accent={isUp ? '#10B981' : '#EF4444'}
           />
           <StatCard
-            label="AI Signal"
-            value={stock.prediction}
+            label={`AI Signal · ${horizon}`}
+            value={signal}
             accent={predStyle.color}
           />
           <StatCard
-            label="Target Price"
-            value={stock.predicted_price ? formatMarketPrice(stock.symbol, stock.predicted_price) : 'Calculating…'}
-            subValue={stock.predicted_date ? `by ${stock.predicted_date}` : undefined}
+            label={`Target Price · ${horizon}`}
+            value={target ? formatMarketPrice(stock.symbol, target) : '—'}
+            subValue={interval === '1d' && stock.predicted_date ? `by ${stock.predicted_date}`
+              : change != null ? `${change > 0 ? '+' : ''}${change.toFixed(2)}%` : undefined}
             accent={
-              stock.predicted_price
-                ? stock.predicted_price > stock.price ? '#10B981' : '#EF4444'
+              target
+                ? target > stock.price ? '#10B981' : '#EF4444'
                 : '#64748B'
             }
           />
         </Box>
 
-        <TradingViewChart history={history} quote={stock} height={540} />
+        <TradingViewChart chartData={chartData} quote={stock} height={540} />
         {/* Disclaimer */}
         <Box sx={{ mt: 4, textAlign: 'center' }}>
           <Typography variant="caption" sx={{ color: '#334155', fontSize: '0.72rem' }}>

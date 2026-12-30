@@ -69,15 +69,17 @@ registerOverlay({
   },
 });
 
-export function setSignals(chart: Chart, bars: KLineData[], prediction?: string) {
+export function setSignals(chart: Chart, bars: KLineData[], prediction?: string, origin?: string) {
   chart.removeOverlay({ groupId: 'signals' });
   if (!prediction) return;
   const signals: OverlayCreate[] = [];
+  const timestamp = origin ? Date.parse(origin) : bars.at(-1)?.timestamp;
   bars.forEach((bar, index) => {
+    if (timestamp == null || bar.timestamp > timestamp) return;
     const previous = bars[index - 1]?.rsi;
     const current = bar.rsi;
     let signal = '';
-    if (index === bars.length - 1) signal = prediction;
+    if (bar.timestamp === timestamp) signal = prediction;
     else if (typeof previous === 'number' && typeof current === 'number') {
       if (previous < 30 && current >= 30) signal = 'RSI Buy';
       if (previous > 70 && current <= 70) signal = 'RSI Sell';

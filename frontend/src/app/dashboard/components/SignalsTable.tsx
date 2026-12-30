@@ -91,7 +91,7 @@ export default function SignalsTable({ stocks, selected, onSelect, view, loading
     <div style={{ background: '#0D1526', border: '1px solid rgba(59,130,246,0.12)', borderRadius: 14, overflow: 'hidden' }}>
       <div style={{ padding: '14px 18px', borderBottom: '1px solid rgba(59,130,246,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div>
-          <span style={{ fontSize: 11, fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase' }}>{view === 'analytics' ? 'Largest daily moves' : 'AI Trade Signals'}</span>
+          <span style={{ fontSize: 11, fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase' }}>{view === 'analytics' ? 'Largest daily moves' : 'Daily AI Trade Signals'}</span>
           <span style={{ marginLeft: 10, fontSize: 11, color: '#475569', fontFamily: 'JetBrains Mono,monospace' }}>
             {displayed.length} / {filtered.length} symbols
           </span>

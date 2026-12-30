@@ -229,8 +229,9 @@ def chart_history(symbol: str, interval: str) -> pd.DataFrame | None:
     # Ticker.history retains the exchange timezone, unlike grouped downloads.
     # Yahoo's 30m resampling uses the clock hour, not the NSE 09:15 open.
     nse_half_hour = interval == "30m" and symbol.endswith(".NS")
+    period = "7d" if symbol == "GC=F" and interval == "1m" else CHART_PERIODS[interval]
     frame = yf.Ticker(symbol).history(
-        period=CHART_PERIODS[interval], interval="15m" if nse_half_hour else interval,
+        period=period, interval="15m" if nse_half_hour else interval,
         auto_adjust=False, actions=False, timeout=12,
     )
     if frame.empty:

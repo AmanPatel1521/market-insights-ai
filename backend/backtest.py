@@ -1,4 +1,4 @@
-"""Walk forward through completed daily bars using the dashboard's price model."""
+"""Walk forward through completed bars using the dashboard's price models."""
 
 import argparse
 from collections import Counter
@@ -8,8 +8,9 @@ import pandas as pd
 import yfinance as yf
 
 from data_processing import NSE_MODEL, PREDICTION_HORIZON_DAYS, PriceModel, model_for_symbol, process_stock_data
-from financial_data_api import extract_symbol_history
+from financial_data_api import CHART_PERIODS, chart_history, extract_symbol_history
 from market_context import attach_context, benchmark_symbols
+from timeframe_forecast import HORIZON, MIN_BARS, timeframe_forecast
 
 
 DEFAULT_SYMBOLS = [
@@ -69,6 +70,62 @@ def walk_forward(history, periods, *, model: PriceModel = NSE_MODEL, as_of=None,
         }
 
 
+def timeframe_walk_forward(history, interval, periods):
+    # Drop the provider's final, potentially unfinished bar on every timeframe.
+    bars = history.iloc[:-1]
+    first = len(bars) - 1 - periods * HORIZON
+    for origin in range(first, len(bars) - HORIZON, HORIZON):
+        if origin < MIN_BARS - 1:
+            continue
+        forecast = timeframe_forecast(bars.iloc[:origin + 1], interval)
+        if not forecast:
+            continue
+        price = forecast["price"]
+        end = origin + HORIZON
+        yield {
+            "origin": bars.index[origin], "end": bars.index[end],
+            "signal": forecast["prediction"],
+            "predicted": (forecast["predicted_price"] / price - 1) * 100,
+            "actual": (bars["Close"].iloc[end] / price - 1) * 100,
+        }
+
+
+def run_timeframes(symbols, periods):
+    print("Five non-overlapping bars per forecast. No live quotes, news or costs.", flush=True)
+    missing = []
+    for interval in CHART_PERIODS:
+        rows = []
+        for symbol in symbols:
+            try:
+                if interval == "1d":
+                    history = yf.Ticker(symbol).history(period="5y", auto_adjust=False, actions=False, timeout=12)
+                else:
+                    history = chart_history(symbol, interval)
+            except Exception as error:
+                print(f"{symbol} {interval}: provider error: {error}")
+                history = None
+            if history is None or history.empty:
+                missing.append((symbol, interval))
+                continue
+            if interval == "1d":
+                sample = list(walk_forward(history, periods, model=model_for_symbol(symbol)))
+            else:
+                sample = list(timeframe_walk_forward(history, interval, periods))
+            if not sample:
+                missing.append((symbol, interval))
+            rows.extend(sample)
+        if rows:
+            report(interval, rows)
+            report_signals(rows)
+            print("Sample spans", min(r["origin"].date() for r in rows), "to",
+                  max(r["end"].date() for r in rows), "always up", sum(r["actual"] > 0 for r in rows),
+                  "/", len(rows), flush=True)
+        else:
+            print(interval, "No forecasts could be evaluated.", flush=True)
+    if missing:
+        raise SystemExit(f"Unavailable symbol/interval pairs: {missing}")
+
+
 def report(name, rows):
     active = [r for r in rows if r["signal"] != "Hold"]
     hits = sum(r["predicted"] * r["actual"] > 0 for r in rows)
@@ -100,6 +157,7 @@ def main():
     parser.add_argument("--as-of", type=date.fromisoformat, help="Last completed session (YYYY-MM-DD)")
     parser.add_argument("--periods", type=int, default=12, choices=range(1, 101), metavar="1-100")
     parser.add_argument("--daily", action="store_true", help="Score every possible start in the same span (overlapping)")
+    parser.add_argument("--timeframes", action="store_true", help="Test all chart intervals on rolling provider history")
     compare = parser.add_mutually_exclusive_group()
     compare.add_argument("--compare", dest="baseline", action="store_const", const="forest",
                          help="Compare to the original forest")
@@ -120,6 +178,10 @@ def main():
         from main import active_stock_names
         requested = [s for s in active_stock_names() if s.endswith(".NS")]
     symbols = list(dict.fromkeys(s.upper() for s in requested))
+    if args.timeframes:
+        if args.daily or args.as_of or args.baseline or args.experimental:
+            parser.error("--timeframes uses current history and non-overlapping origins without daily comparisons")
+        return run_timeframes(symbols, args.periods)
     window = {"period": "5y"}
     if args.as_of:
         cutoff = pd.Timestamp(args.as_of)

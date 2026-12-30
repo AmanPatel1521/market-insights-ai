@@ -343,7 +343,7 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
         )}
       </Section>
 
-      <Section title="Market Metrics">
+      <Section title="Daily Market Metrics">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {metricCards.map(metric => {
             const isActive = metricMode === metric.id;
@@ -414,7 +414,7 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
       </Section>
 
       <Section
-        title="Market Movers"
+        title="Daily Market Movers"
         action={(
           <select
             aria-label="Market movers category"

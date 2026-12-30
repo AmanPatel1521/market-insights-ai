@@ -33,6 +33,8 @@ from models import Stock, StockDetail, HistoricalDataPoint, ImagePredictionRespo
 # Import the refactored financial data API functions
 from financial_data_api import CHART_PERIODS, chart_history, get_multiple_daily_prices, get_live_stock_detail_data
 from market_stream import QuoteBook, subscription_groups
+from timeframe_forecast import HORIZON, closed_bars, timeframe_forecast
+from data_processing import ACTIONABLE_SIGNAL_PCT
 
 # In-memory cache for stock data (will be used as a fallback)
 stock_data_cache: Dict[str, Any] = {
@@ -999,7 +1001,7 @@ async def search_stocks(query: str):
 
 
 @app.get("/api/chart/{symbol}")
-async def get_chart(symbol: str, interval: str = "1d"):
+async def get_chart(symbol: str, interval: str = "1d", include_forecast: bool = False):
     ticker = to_market_symbol(symbol)
     if ticker not in active_stock_names():
         raise HTTPException(404, "Unknown market symbol.")
@@ -1014,6 +1016,21 @@ async def get_chart(symbol: str, interval: str = "1d"):
     rows = history_rows(frame, intraday=interval.endswith(("m", "h")))
     if not rows:
         raise HTTPException(503, "History unavailable for this interval.")
+    if include_forecast:
+        if interval == "1d":
+            # Reuse the same news-confirmed daily prediction as /api/stock.
+            stock = await stock_for_request(ticker)
+            forecast = None
+            if stock and stock.get("predicted_price") is not None:
+                forecast = {
+                    "interval": interval, "horizon": HORIZON, "origin": stock.get("price_date"),
+                    "price": stock["price"], "predicted_price": stock["predicted_price"],
+                    "prediction": stock["prediction"], "threshold_pct": ACTIONABLE_SIGNAL_PCT,
+                }
+        else:
+            complete = closed_bars(frame, ticker, interval)
+            forecast = await asyncio.to_thread(timeframe_forecast, complete, interval)
+        return {"symbol": ticker, "interval": interval, "bars": rows, "forecast": forecast}
     return rows
 
 

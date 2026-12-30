@@ -5,14 +5,13 @@ import {
   PhotoCameraOutlined, QueryStats, Remove, ExpandMore,
 } from '@mui/icons-material';
 import { dispose, type Chart, type KLineData } from 'klinecharts';
-import { intervals, liveBar, type ChartProps, type Interval } from '@/types/chart';
+import { intervalLabels as labels, intervals, liveBar, type ChartProps, type Interval } from '@/types/chart';
+import { formatMarketPrice } from '@/lib/marketSymbols';
 import { chartTypes, createChart, saveImage, setChartType, setSignals, setStudies, setWindow, studies, type ChartType } from '@/lib/chartEngine';
 import DrawingTools from './DrawingTools';
 import OfficialChart, { tradingViewUrl } from './OfficialChart';
-import { useChartBars } from './useChartBars';
 import styles from './ChartWorkspace.module.css';
 
-const labels: Record<Interval, string> = { '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '1d': '1D', '1wk': '1W', '1mo': '1M' };
 const periods = Object.keys(intervals) as Interval[];
 const ranges = [
   { label: '1D', days: 1 }, { label: '5D', days: 5 }, { label: '1M', days: 30 },
@@ -30,7 +29,7 @@ function writeSetting(key: string, value: string) {
 
 export default function ChartWorkspace(props: ChartProps) {
   const { quote, height = 420 } = props;
-  const [interval, setInterval] = useState<Interval>(() => periods.find(key => key === readSetting('interval')) ?? '1d');
+  const { interval, selectInterval, horizon, signal, target } = props.chartData;
   const [widgetSelected, setOfficial] = useState(false);
   const externalOnly = quote.symbol.endsWith('.NS');
   const official = !externalOnly && widgetSelected;
@@ -124,13 +123,17 @@ export default function ChartWorkspace(props: ChartProps) {
           </MenuItem>
         ))}
       </Menu>
-      {!official && (
-        <div className={styles.intervals} role="group" aria-label="Candle interval">
+      <div className={styles.intervals} role="group" aria-label="Candle interval">
           {periods.map(key => (
             <button type="button" key={key} aria-pressed={key === interval}
-              onClick={() => { setInterval(key); writeSetting('interval', key); }}>{labels[key]}</button>
+              onClick={() => selectInterval(key)}>{labels[key]}</button>
           ))}
-          <span className={styles.zone}>{['minute', 'hour'].includes(intervals[interval].type) ? 'IST' : 'Session date'}</span>
+          <span className={styles.zone}>{official || ['minute', 'hour'].includes(intervals[interval].type) ? 'IST' : 'Session date'}</span>
+      </div>
+      {expanded && (
+        <div className={styles.status} role="status">
+          <span>{symbol} · {horizon}</span><strong>{signal}</strong>
+          {target != null && <span>Target {formatMarketPrice(symbol, target)}</span>}
         </div>
       )}
       <div className={styles.body} style={{
@@ -147,7 +150,7 @@ export default function ChartWorkspace(props: ChartProps) {
 interface LocalProps extends ChartProps { interval: Interval; type: ChartType; selected: string[] }
 
 function LocalChart(props: LocalProps) {
-  const { bars, failed, retry } = useChartBars(props.quote.symbol, props.interval, props.history);
+  const { bars, failed, retry } = props.chartData;
   if (!bars.length) {
     return <div className={styles.message} role="status">{failed ? <>
       History unavailable for {labels[props.interval]}. <button type="button" onClick={retry}>Retry</button>
@@ -161,12 +164,13 @@ function LocalChart(props: LocalProps) {
   );
 }
 
-function Plot({ quote, interval, bars, type, selected, showMarkers = true }: LocalProps & { bars: KLineData[] }) {
+function Plot({ quote, interval, bars, type, selected, chartData, showMarkers = true }: LocalProps & { bars: KLineData[] }) {
   const root = useRef<HTMLDivElement>(null);
   const [chart, setChart] = useState<Chart>();
   const update = useRef<(value: KLineData) => void>(undefined);
   const [scale, setScale] = useState<keyof typeof scales>('normal');
-  const { symbol, prediction } = quote;
+  const { symbol } = quote;
+  const { signal, origin, target } = chartData;
   const precision = bars[0].close < 1 ? 4 : 2;
 
   useLayoutEffect(() => {
@@ -200,8 +204,8 @@ function Plot({ quote, interval, bars, type, selected, showMarkers = true }: Loc
   useEffect(() => { if (chart) setChartType(chart, type); }, [chart, type]);
   useEffect(() => { if (chart) setStudies(chart, selected); }, [chart, selected]);
   useEffect(() => {
-    if (chart) setSignals(chart, bars, interval === '1d' && showMarkers ? prediction : undefined);
-  }, [chart, bars, interval, prediction, showMarkers]);
+    if (chart) setSignals(chart, bars, showMarkers && target != null ? signal : undefined, origin);
+  }, [chart, bars, signal, target, origin, showMarkers]);
   useEffect(() => {
     if (!chart) return;
     const element = root.current!;

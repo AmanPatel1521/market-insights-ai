@@ -3,6 +3,7 @@ import { useMemo, useState, useEffect } from 'react';
 import { useStockWS } from '@/contexts/StockWSContext';
 import { API_URL as API, CHART_HEADERS } from '@/lib/api';
 import { TradingViewChart } from '@/components/TradingViewChart';
+import { useChartBars } from '@/components/useChartBars';
 import type { HistoricalPoint } from '@/types/chart';
 import { ThemeProvider, CssBaseline, Dialog, DialogTitle, DialogContent, FormControlLabel, Switch, IconButton, Button } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
@@ -185,6 +186,10 @@ export default function DashboardClient() {
   }, [selectedSymbol, snapshotTime]);
 
   const history = detail?.symbol === selectedSymbol ? detail?.historical_data : undefined;
+  const chartData = useChartBars(selected, history);
+  const { interval, horizon, signal, target, change } = chartData;
+  const signalColor = signal.includes('Buy') ? '#34D399' : signal.includes('Sell') ? '#F87171'
+    : signal === 'Hold' ? '#FBBF24' : '#94A3B8';
   const pct = selected ? changePercent(selected) : null;
 
   return (
@@ -215,7 +220,7 @@ export default function DashboardClient() {
             ) : (
               <dl style={{lineHeight:1.6}}>
                 <dt>Quote time</dt><dd>Yahoo Finance time in IST. Snapshots use the latest daily bar. Prices may be delayed.</dd>
-                <dt>Forecast</dt><dd>Five daily bars ahead, recalculated every five minutes. Targets are estimates and may be wrong.</dd>
+                <dt>Forecast</dt><dd>Five bars at the selected interval. The market-wide lists use daily signals. Targets are estimates and may be wrong.</dd>
                 <dt>Portfolio</dt><dd>A watchlist of Buy and Strong Buy signals. No brokerage account is connected.</dd>
                 <dt>Gold</dt><dd>XAUUSD uses the GC=F gold futures contract. Spot prices may differ.</dd>
               </dl>
@@ -247,7 +252,7 @@ export default function DashboardClient() {
                 {/* Chart header */}
                 <div style={{ padding: '14px 18px', borderBottom: '1px solid rgba(59,130,246,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span style={{ fontSize: 11, fontWeight: 700, color: '#94A3B8', letterSpacing: '0.08em', textTransform: 'uppercase' }}>AI Trade Signals</span>
-                  <span style={{ fontSize: 12, color: '#94A3B8' }}>Daily forecast</span>
+                  <span style={{ fontSize: 12, color: '#94A3B8' }}>{horizon} forecast</span>
                 </div>
 
                 {/* Stock info bar */}
@@ -259,13 +264,14 @@ export default function DashboardClient() {
                       {pct === null ? '—' : `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`}
                     </span>
                     <span style={{ fontSize: 12, color: '#94A3B8' }}>{priceSource(selected)}</span>
-                    {selected.predicted_price != null && <span style={{ fontSize: 12, color: '#CBD5E1' }}>
-                      Target {formatMarketPrice(selected.symbol, selected.predicted_price)} {selected.predicted_date && `by ${selected.predicted_date}`}
+                    {target != null && <span data-testid="forecast-target" style={{ fontSize: 12, color: '#CBD5E1' }}>
+                      Target {formatMarketPrice(selected.symbol, target)}
+                      {change !== undefined && ` (${change > 0 ? '+' : ''}${change.toFixed(2)}%)`}
+                      {interval === '1d' && selected.predicted_date && ` by ${selected.predicted_date}`}
                     </span>}
-                    <span style={{ marginLeft: 'auto', fontSize: 12, padding: '3px 10px', borderRadius: 6, fontWeight: 600,
-                      background: selected.prediction.includes('Buy') ? 'rgba(16,185,129,0.15)' : selected.prediction === 'Hold' ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)',
-                      color: selected.prediction.includes('Buy') ? '#10B981' : selected.prediction === 'Hold' ? '#F59E0B' : '#EF4444',
-                    }}>{selected.prediction}{selected.experimental_signal === selected.prediction && ' · Experimental'}</span>
+                    <span data-testid="forecast-signal" role="status" style={{ marginLeft: 'auto', fontSize: 12, padding: '3px 10px', borderRadius: 6, fontWeight: 600,
+                      background: signalColor + '1f', color: signalColor,
+                    }}>{signal}{interval === '1d' && selected.experimental_signal === signal && ' · Experimental'}</span>
                   </div>
                 )}
 
@@ -275,7 +281,7 @@ export default function DashboardClient() {
                     <div style={{ height: 360, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#475569' }}>Loading chart…</div>
                   ) : selected && history?.length ? (
                     <TradingViewChart
-                      history={history} quote={selected}
+                      chartData={chartData} quote={selected}
                       sma={sma} showMarkers={showMarkers}
                       onSmaChange={value => {
                         setSma(value);

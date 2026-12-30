@@ -25,7 +25,7 @@ export default function OfficialChart({ symbol, interval }: { symbol: string; in
     autosize: true, width: '100%', height: '100%', symbol: tradingViewSymbol(symbol), interval: periods[interval],
     timezone: 'Asia/Kolkata', theme: 'dark', style: '1',
     utm_source: location.hostname, utm_medium: 'widget_new', utm_campaign: 'advanced-chart',
-    hide_side_toolbar: false, allow_symbol_change: false, withdateranges: true, save_image: true,
+    hide_side_toolbar: false, hide_top_toolbar: true, allow_symbol_change: false, withdateranges: false, save_image: true,
   };
 
   // Use the Advanced Chart widget's cross-origin frame directly. The embed
