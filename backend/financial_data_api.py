@@ -219,6 +219,41 @@ async def get_multiple_daily_prices(symbols_map: dict[str, str]) -> Dict[str, St
         print(f"ERROR: yfinance download failed for batch update: {e}")
         return {}
 
+CHART_PERIODS = {
+    "1m": "5d", "5m": "1mo", "15m": "1mo", "30m": "1mo", "1h": "3mo",
+    "1d": "2y", "1wk": "5y", "1mo": "10y",
+}
+
+
+def chart_history(symbol: str, interval: str) -> pd.DataFrame | None:
+    # Ticker.history retains the exchange timezone, unlike grouped downloads.
+    # Yahoo's 30m resampling uses the clock hour, not the NSE 09:15 open.
+    nse_half_hour = interval == "30m" and symbol.endswith(".NS")
+    frame = yf.Ticker(symbol).history(
+        period=CHART_PERIODS[interval], interval="15m" if nse_half_hour else interval,
+        auto_adjust=False, actions=False, timeout=12,
+    )
+    if frame.empty:
+        return None
+    frame = frame[~frame.index.duplicated(keep="last")].sort_index()
+    if interval == "1d":
+        frame = complete_latest_bar(symbol, frame)
+    if nse_half_hour:
+        frame = frame.resample("30min", origin="start_day", offset="15min").agg({
+            "Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum",
+        })
+    frame = frame.dropna(subset=["Open", "High", "Low", "Close"]).tail(2300).copy()
+    if frame.empty:
+        return None
+    frame["Volume"] = frame["Volume"].fillna(0)
+    # New listings can have too few bars for long-window studies.
+    if len(frame) < 50:
+        return frame
+    processed = process_stock_data(frame, predict_price_enabled=False)
+    # Keep 300 warm-up bars for the indicators outside the response.
+    return processed[0].tail(2000) if processed is not None else None
+
+
 async def get_live_stock_detail_data(symbol: str) -> pd.DataFrame | None:
     """
     Fetches and processes live historical data for a single stock symbol.

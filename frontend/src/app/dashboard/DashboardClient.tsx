@@ -1,7 +1,9 @@
 'use client';
 import { useMemo, useState, useEffect } from 'react';
 import { useStockWS } from '@/contexts/StockWSContext';
-import { TradingViewChart, ChartMarker } from '@/components/TradingViewChart';
+import { API_URL as API, CHART_HEADERS } from '@/lib/api';
+import { TradingViewChart } from '@/components/TradingViewChart';
+import type { HistoricalPoint } from '@/types/chart';
 import { ThemeProvider, CssBaseline, Dialog, DialogTitle, DialogContent, FormControlLabel, Switch, IconButton, Button } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import KeyIcon from '@mui/icons-material/Key';
@@ -13,20 +15,10 @@ import Sidebar from './components/Sidebar';
 import TopBar from './components/TopBar';
 import SignalsTable from './components/SignalsTable';
 import RightPanel from './components/RightPanel';
-import { Time } from 'lightweight-charts';
 import { displaySymbol, formatMarketPrice, latestStock, MarketStock as Stock, priceSource, uniqueDashboardSymbols } from '@/lib/marketSymbols';
 
 export type { Stock };
-export interface HistoricalPoint {
-  date: string; open: number; high: number; low: number; close: number;
-  volume: number; rsi?: number; macd?: number; macd_signal?: number;
-  sma20?: number; sma50?: number; sma200?: number; ema12?: number; ema26?: number;
-  bb_upper?: number; bb_lower?: number; bb_middle?: number;
-}
 export interface StockDetail extends Stock { historical_data: HistoricalPoint[]; }
-
-const API = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
-const CHART_INDICATORS = { rsi: false, macd: false, sma: true, ema: false, bb: false, stoch: false, adx: false, cci: false, ichimoku: false };
 
 function GeminiAccessCheck() {
   const [status, setStatus] = useState('');
@@ -34,7 +26,10 @@ function GeminiAccessCheck() {
   const checkAccess = async () => {
     setStatus('checking');
     try {
-      const response = await fetch(`${API}/api/gemini/check`, { method: 'POST', signal: AbortSignal.timeout(22000) });
+      const response = await fetch(`${API}/api/gemini/check`, {
+        method: 'POST', headers: CHART_HEADERS, signal: AbortSignal.timeout(22000),
+      });
+      if (response.status === 429) return setStatus('busy');
       if (!response.ok) throw new Error();
       const result = await response.json();
       setStatus(result.status || 'unavailable');
@@ -43,8 +38,9 @@ function GeminiAccessCheck() {
     }
   };
   const message = status === 'ok' ? 'Google accepted the text-only key check.'
+    : status === 'busy' ? 'Too many requests. Retry in a minute.'
     : status === 'not_configured' ? 'No Gemini key configured. Local analysis only.'
-    : status === 'offline' ? 'Could not reach the local key check.'
+    : status === 'offline' ? 'Could not reach the Gemini access check.'
     : status && !checking ? providerNotice(status) : null;
   return (
     <div style={{ borderTop: '1px solid #263448', marginTop: 12, paddingTop: 16 }}>
@@ -80,34 +76,6 @@ function changePercent(stock: Stock) {
   return (change / previousPrice) * 100;
 }
 
-function buildMarkers(detail: StockDetail, prediction: string): ChartMarker[] {
-  const markers: ChartMarker[] = [];
-  const data = detail?.historical_data ?? [];
-  if (!data.length) return markers;
-  // RSI-based signals: oversold (<30) = BUY, overbought (>70) = SELL
-  for (let i = 1; i < data.length; i++) {
-    const prev = data[i - 1]; const cur = data[i];
-    if (prev.rsi && cur.rsi) {
-      if (prev.rsi < 30 && cur.rsi >= 30) {
-        markers.push({ time: cur.date as Time, position: 'belowBar', color: '#10B981', shape: 'arrowUp' });
-      } else if (prev.rsi > 70 && cur.rsi <= 70) {
-        markers.push({ time: cur.date as Time, position: 'aboveBar', color: '#EF4444', shape: 'arrowDown' });
-      }
-    }
-  }
-  // Always mark the final prediction
-  const last = data[data.length - 1];
-  const isBull = prediction.includes('Buy');
-  const isHold = prediction === 'Hold';
-  markers.push({
-    time: last.date as Time,
-    position: isBull ? 'belowBar' : 'aboveBar',
-    color: isHold ? '#FBBF24' : isBull ? '#10B981' : '#EF4444',
-    shape: isHold ? 'circle' : isBull ? 'arrowUp' : 'arrowDown',
-  });
-  return markers;
-}
-
 export default function DashboardClient() {
   const [snapshot, setSnapshot] = useState<Stock[]>([]);
   const [selection, setSelection] = useState<string>();
@@ -119,7 +87,6 @@ export default function DashboardClient() {
   const [sma, setSma] = useState(true);
   const [showMarkers, setShowMarkers] = useState(true);
   const [experimental, setExperimental] = useState(false);
-  const indicators = useMemo(() => ({ ...CHART_INDICATORS, sma }), [sma]);
   useEffect(() => {
     setSma(localStorage.getItem('chart.sma') !== 'false');
     setShowMarkers(localStorage.getItem('chart.markers') !== 'false');
@@ -218,19 +185,6 @@ export default function DashboardClient() {
   }, [selectedSymbol, snapshotTime]);
 
   const history = detail?.symbol === selectedSymbol ? detail?.historical_data : undefined;
-  const ohlcData = useMemo(() => (history ?? []).map(d => ({
-    time: d.date as Time, open: d.open, high: d.high, low: d.low, close: d.close,
-  })), [history]);
-
-  const line = (field: keyof HistoricalPoint) =>
-    (history ?? []).reduce<{ time: Time; value: number }[]>((acc, d) => {
-      const v = d[field];
-      if (typeof v === 'number' && !isNaN(v)) acc.push({ time: d.date as Time, value: v });
-      return acc;
-    }, []) ?? [];
-
-  const prediction = selected?.prediction;
-  const markers = useMemo(() => detail && prediction ? buildMarkers(detail, prediction) : [], [detail, prediction]);
   const pct = selected ? changePercent(selected) : null;
 
   return (
@@ -293,7 +247,7 @@ export default function DashboardClient() {
                 {/* Chart header */}
                 <div style={{ padding: '14px 18px', borderBottom: '1px solid rgba(59,130,246,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span style={{ fontSize: 11, fontWeight: 700, color: '#94A3B8', letterSpacing: '0.08em', textTransform: 'uppercase' }}>AI Trade Signals</span>
-                  <span style={{ fontSize: 11, color: '#475569', background: 'rgba(59,130,246,0.08)', border: '1px solid rgba(59,130,246,0.15)', borderRadius: 6, padding: '2px 10px' }}>OHLC · D1</span>
+                  <span style={{ fontSize: 12, color: '#94A3B8' }}>Daily forecast</span>
                 </div>
 
                 {/* Stock info bar */}
@@ -319,25 +273,15 @@ export default function DashboardClient() {
                 <div style={{ padding: '0 0 4px', minHeight: 360 }}>
                   {selected && !history && failedSymbol !== selectedSymbol ? (
                     <div style={{ height: 360, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#475569' }}>Loading chart…</div>
-                  ) : ohlcData.length > 0 ? (
+                  ) : selected && history?.length ? (
                     <TradingViewChart
-                      data={ohlcData}
-                      quote={selected}
-                      markers={showMarkers ? markers : undefined}
-                      sma20Data={line('sma20')}
-                      sma50Data={line('sma50')}
-                      sma200Data={line('sma200')}
-                      rsiData={line('rsi')}
-                      macdData={line('macd')}
-                      macdSignalData={line('macd_signal')}
-                      ema12Data={line('ema12')}
-                      ema26Data={line('ema26')}
-                      bbUpperData={line('bb_upper')}
-                      bbMiddleData={line('bb_middle')}
-                      bbLowerData={line('bb_lower')}
-                      visibleIndicators={indicators}
-                      colors={{ backgroundColor: '#080C14', textColor: '#64748B' }}
-                      height={380}
+                      history={history} quote={selected}
+                      sma={sma} showMarkers={showMarkers}
+                      onSmaChange={value => {
+                        setSma(value);
+                        localStorage.setItem('chart.sma', String(value));
+                      }}
+                      height={420}
                     />
                   ) : (
                     <div style={{ height: 360, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#475569' }}>

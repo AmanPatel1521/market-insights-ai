@@ -18,9 +18,7 @@ import RemoveIcon from '@mui/icons-material/Remove';
 import ContentPasteIcon from '@mui/icons-material/ContentPaste';
 import theme from '@/components/theme';
 
-/** Maximum upload size — enforced client-side before sending to server */
-const MAX_FILE_SIZE_MB = 10;
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+import { API_URL, CHART_HEADERS, CHART_PRIVACY, MAX_FILE_SIZE_MB } from '@/lib/api';
 
 function PriceLine({ label, value, accent }: { label: string; value: string; accent: string }) {
   return (
@@ -71,6 +69,7 @@ export default function PredictPage() {
     try {
       const res = await fetch(`${API_URL}/api/predict_from_image`, {
         method: 'POST',
+        headers: CHART_HEADERS,
         body: formData,
         signal,
       });
@@ -290,8 +289,8 @@ export default function PredictPage() {
               <Typography variant="h6" sx={{ fontWeight: 700, color: '#F1F5F9', mb: 1 }}>
                 {isDragging ? 'Drop your chart here' : 'Drop, paste, or upload a chart'}
               </Typography>
-              <Typography variant="body2" sx={{ color: '#64748B', mb: 3, maxWidth: 340, mx: 'auto' }}>
-                Drag &amp; drop a stock chart image, paste it from clipboard (Ctrl+V), or click Upload to select a file.
+              <Typography variant="body2" sx={{ color: '#94A3B8', mb: 3, maxWidth: 340, mx: 'auto' }}>
+                {CHART_PRIVACY}
               </Typography>
 
               <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'center', flexWrap: 'wrap' }}>

@@ -2,6 +2,9 @@ from __future__ import annotations
 # Removed: ssl (unused), numpy (unused), random (unused)
 from fastapi import FastAPI, HTTPException, UploadFile, File, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from collections import deque
+from time import monotonic
 from typing import Any, List, Dict, Optional
 from PIL import Image
 import io
@@ -28,7 +31,7 @@ from dotenv import dotenv_values
 from models import Stock, StockDetail, HistoricalDataPoint, ImagePredictionResponse
 
 # Import the refactored financial data API functions
-from financial_data_api import get_multiple_daily_prices, get_live_stock_detail_data
+from financial_data_api import CHART_PERIODS, chart_history, get_multiple_daily_prices, get_live_stock_detail_data
 from market_stream import QuoteBook, subscription_groups
 
 # In-memory cache for stock data (will be used as a fallback)
@@ -75,10 +78,11 @@ async def lifespan(app: FastAPI):
         if redis_pool:
             await redis_pool.aclose()
 
+HOSTED = os.getenv("MARKET_HOSTED") == "1"
+MAX_CHART_MB = 4 if HOSTED else 10
 app = FastAPI(lifespan=lifespan)
 
-# CORS Middleware
-# Local-only: this app is intended to be served from localhost during development.
+# The hosted UI uses same-origin paths. Only local development needs CORS.
 origins = [
     "http://localhost:3000",
     "http://localhost:3001",
@@ -86,13 +90,51 @@ origins = [
     "http://127.0.0.1:3001",
 ]
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+if not HOSTED:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=origins,
+        allow_methods=["GET", "POST"],
+        allow_headers=["X-Market-Request"],
+    )
+
+
+class ChartRequests:
+    """Per-instance backpressure, independent of the project's sign-in policy."""
+    def __init__(self):
+        self.starts = deque()
+        self.active = 0
+
+    def acquire(self):
+        now = monotonic()
+        while self.starts and now - self.starts[0] >= 60:
+            self.starts.popleft()
+        if self.active >= 2 or len(self.starts) >= 6:
+            return False
+        self.active += 1
+        self.starts.append(now)
+        return True
+
+
+chart_requests = ChartRequests()
+
+
+@app.middleware("http")
+async def protect_chart_requests(request, call_next):
+    if not HOSTED or request.method != "POST":
+        return await call_next(request)
+    # Vercel authenticates users. This non-simple header prevents a third-party
+    # form from submitting a request using a signed-in visitor's cookies.
+    if (request.headers.get("x-market-request") != "chart" or
+            request.headers.get("sec-fetch-site", "same-origin") != "same-origin"):
+        return JSONResponse({"detail": "Submit from the signed-in app."}, status_code=403)
+    if not chart_requests.acquire():
+        return JSONResponse({"detail": "Too many chart requests. Retry in a minute."},
+                            status_code=429, headers={"Retry-After": "60"})
+    try:
+        return await call_next(request)
+    finally:
+        chart_requests.active -= 1
 
 @app.middleware("http")
 async def add_no_cache_header(request, call_next):
@@ -139,6 +181,22 @@ async def get_snapshots() -> List[Dict]:
 
 async def get_stock_cache() -> List[Dict]:
     return [quotes.overlay(row) for row in await get_snapshots()]
+
+
+async def stock_for_request(symbol: str):
+    row = next((s for s in await get_stock_cache() if s["symbol"] == symbol), None)
+    if row is not None or not scheduler.running:
+        return row
+    # A detail page or image upload can land on a different, still-cold instance.
+    # Never pass an arbitrary URL segment to the data provider or replace the
+    # shared market snapshot with a single-symbol result.
+    name = active_stock_names().get(symbol)
+    if not name:
+        return None
+    result = await get_multiple_daily_prices({symbol: name})
+    stock = result.get(symbol)
+    return quotes.overlay(stock.model_dump()) if stock else None
+
 
 def stock_message(rows):
     return json.dumps([
@@ -325,7 +383,7 @@ async def local_image_forecast(text: str, image_bytes=None, reason=None):
     symbol = _extract_symbol_from_chart_text(text)
     if not symbol or not re.search(r"\d", text):
         raise HTTPException(422, "Could not identify one tracked symbol and chart prices. Use a clearer chart with a visible ticker.")
-    stock = next((row for row in await get_stock_cache() if row["symbol"] == symbol), None)
+    stock = await stock_for_request(symbol)
     if not stock:
         raise HTTPException(503, f"No market forecast available for {symbol} yet. Try again after the next refresh.")
     if image_bytes and re.search(r"\b(?:daily|1\s*d|d1|1\s*day)\b", text, re.I):
@@ -406,6 +464,9 @@ async def update_all_stocks_job():
 
 @app.websocket("/ws/stock-updates")
 async def websocket_endpoint(websocket: WebSocket):
+    if HOSTED and websocket.headers.get("sec-fetch-site", "same-origin") != "same-origin":
+        await websocket.close(code=1008)
+        return
     await manager.connect(websocket)
     try:
         rows = unique_supported_symbol_dicts(await get_stock_cache())
@@ -882,7 +943,6 @@ async def get_top_stocks(min_price: Optional[float] = None, max_price: Optional[
     Returns all stocks sorted by signal strength (no arbitrary cap).
     Uses a plain JSONResponse to safely serialise NaN → null.
     """
-    from fastapi.responses import JSONResponse
     import math, json
 
     cached_stocks_data = unique_supported_symbol_dicts(await get_stock_cache())
@@ -938,21 +998,48 @@ async def search_stocks(query: str):
     return [stock for stock, _, _ in search_results]
 
 
+@app.get("/api/chart/{symbol}")
+async def get_chart(symbol: str, interval: str = "1d"):
+    ticker = to_market_symbol(symbol)
+    if ticker not in active_stock_names():
+        raise HTTPException(404, "Unknown market symbol.")
+    if interval not in CHART_PERIODS:
+        raise HTTPException(422, "Unsupported chart interval.")
+    try:
+        frame = await asyncio.to_thread(chart_history, ticker, interval)
+    except Exception:
+        frame = None
+    if frame is None or frame.empty:
+        raise HTTPException(503, "History unavailable for this interval.")
+    rows = history_rows(frame, intraday=interval.endswith(("m", "h")))
+    if not rows:
+        raise HTTPException(503, "History unavailable for this interval.")
+    return rows
+
+
 @app.get("/api/stock/{symbol}", response_model=StockDetail)
 async def get_stock_detail(symbol: str):
     print(f"Fetching stock detail for symbol: {symbol}")
     yf_symbol = to_market_symbol(symbol)
 
-    cached_stocks_data = unique_supported_symbol_dicts(await get_stock_cache())
-    base_stock_data_dict = next((s for s in cached_stocks_data if s['symbol'] == yf_symbol), None)
+    base_stock_data_dict = await stock_for_request(yf_symbol)
 
     if not base_stock_data_dict:
-        raise HTTPException(status_code=404, detail=f"Market symbol {yf_symbol} not found in cache.")
+        if yf_symbol not in active_stock_names():
+            raise HTTPException(status_code=404, detail="Unknown market symbol.")
+        raise HTTPException(status_code=503, detail="Market data is temporarily unavailable.")
 
     historical_df = await get_live_stock_detail_data(yf_symbol)
     if historical_df is None:
         raise HTTPException(status_code=404, detail=f"Could not fetch live historical data for {symbol}.")
 
+    historical_data_list = history_rows(historical_df)
+    # Quotes may have moved during the history download.
+    refreshed = next((row for row in await get_stock_cache() if row["symbol"] == yf_symbol), base_stock_data_dict)
+    return StockDetail(**refreshed, historical_data=historical_data_list)
+
+
+def history_rows(historical_df, *, intraday=False):
     historical_data_list = []
     for index, row in historical_df.iterrows():
         open_price = json_safe_number(row.get('Open'))
@@ -966,7 +1053,7 @@ async def get_stock_detail(symbol: str):
 
         historical_data_list.append(
             HistoricalDataPoint(
-                date=index.strftime('%Y-%m-%d'),
+                date=index.isoformat() if intraday else index.strftime('%Y-%m-%d'),
                 open=open_price,
                 high=high_price,
                 low=low_price,
@@ -994,22 +1081,14 @@ async def get_stock_detail(symbol: str):
             )
         )
 
-    # Quotes may have moved during the history download.
-    refreshed = next((row for row in await get_stock_cache() if row["symbol"] == yf_symbol), base_stock_data_dict)
-    response_data = StockDetail(
-        **refreshed,
-        historical_data=historical_data_list,
-    )
-    
-    print(f"Returning stock detail for: {response_data.symbol}")
-    return response_data
+    return historical_data_list
 
 @app.post("/api/predict_from_image", response_model=ImagePredictionResponse)
 async def predict_from_image(file: UploadFile = File(...)):
-    limit = 10 * 1024 * 1024
+    limit = MAX_CHART_MB * 1024 * 1024
     image_bytes = await file.read(limit + 1)
     if len(image_bytes) > limit:
-        raise HTTPException(413, "Chart images must be 10 MB or smaller.")
+        raise HTTPException(413, f"Chart images must be {MAX_CHART_MB} MB or smaller.")
     text, content_type = await asyncio.to_thread(read_chart, image_bytes)
     matches = _chart_symbols(text)
     if len(matches) > 1:

@@ -17,6 +17,7 @@ import {
   ReactNode,
 } from 'react';
 import { latestStock, MarketStock, uniqueDashboardSymbols } from '@/lib/marketSymbols';
+import { stockSocketUrl } from '@/lib/api';
 
 interface StockWSContextValue {
   /** Whether the WebSocket is currently connected */
@@ -36,16 +37,12 @@ export function StockWSProvider({ children }: { children: ReactNode }) {
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
-
     let unmounted = false;
 
     const connect = () => {
       if (unmounted) return;
       try {
-        const { protocol, host } = new URL(apiUrl);
-        const wsUrl = `${protocol === 'https:' ? 'wss:' : 'ws:'}//${host}/ws/stock-updates`;
-        const ws = new WebSocket(wsUrl);
+        const ws = new WebSocket(stockSocketUrl(window.location.origin));
         wsRef.current = ws;
 
         ws.onopen = () => { if (!unmounted) setConnected(true); };

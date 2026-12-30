@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  Box, Typography, Paper, Chip, ThemeProvider, Tooltip, IconButton, Container,
+  Box, Typography, Chip, ThemeProvider, Tooltip, IconButton, Container,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
@@ -12,37 +12,14 @@ import RemoveIcon from '@mui/icons-material/Remove';
 import CandlestickChartIcon from '@mui/icons-material/CandlestickChart';
 import { TradingViewChart } from './TradingViewChart';
 import theme from './theme';
-import { ChartData, CandlestickData } from '../types/chart';
+import type { HistoricalPoint } from '@/types/chart';
 import { useStockWS } from '@/contexts/StockWSContext';
 import { displaySymbol, formatMarketPrice, latestStock, marketLabel, MarketStock, priceSource } from '@/lib/marketSymbols';
 
-interface HistoricalDataPoint {
-  date: string; open: number; high: number; low: number; close: number; volume: number;
-  rsi?: number; macd?: number; macd_signal?: number; sma20?: number; sma50?: number;
-  ema12?: number; ema26?: number; bb_upper?: number; bb_middle?: number; bb_lower?: number;
-  stoch_k?: number; stoch_d?: number; sma200?: number; adx?: number; cci?: number;
-  ichimoku_a?: number; ichimoku_b?: number; ichimoku_base_line?: number; ichimoku_conversion_line?: number;
-}
-
 export interface StockDetailData extends MarketStock {
-  historical_data: HistoricalDataPoint[];
+  historical_data: HistoricalPoint[];
 }
-
 interface StockDetailClientProps { stock: StockDetailData | null; }
-
-type IndicatorKey = 'rsi' | 'macd' | 'sma' | 'ema' | 'bb' | 'stoch' | 'adx' | 'cci' | 'ichimoku';
-
-const INDICATORS: { key: IndicatorKey; label: string; color: string }[] = [
-  { key: 'rsi', label: 'RSI', color: '#FFC107' },
-  { key: 'macd', label: 'MACD', color: '#2196F3' },
-  { key: 'sma', label: 'SMA', color: '#E91E63' },
-  { key: 'ema', label: 'EMA', color: '#4CAF50' },
-  { key: 'bb', label: 'Bollinger', color: '#00BCD4' },
-  { key: 'stoch', label: 'Stochastic', color: '#CDDC39' },
-  { key: 'adx', label: 'ADX', color: '#795548' },
-  { key: 'cci', label: 'CCI', color: '#9E9E9E' },
-  { key: 'ichimoku', label: 'Ichimoku', color: '#607D8B' },
-];
 
 function getPredictionStyle(prediction: string) {
   const map: Record<string, { bg: string; color: string; border: string; Icon: React.ElementType }> = {
@@ -96,10 +73,6 @@ function StatCard({ label, value, subValue, accent }: { label: string; value: st
 }
 
 export default function StockDetailClient({ stock: initialStock }: StockDetailClientProps) {
-  const [visibleIndicators, setVisibleIndicators] = useState<Record<IndicatorKey, boolean>>({
-    rsi: false, macd: false, sma: false, ema: false, bb: false,
-    stoch: false, adx: false, cci: false, ichimoku: false,
-  });
   const router = useRouter();
   const backPath = useSearchParams().get('from') === 'markets' ? '/markets' : '/dashboard';
   const { quotes } = useStockWS();
@@ -110,10 +83,6 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
   }, [snapshotTime, initialStock?.snapshot_time, router]);
 
   const history = initialStock?.historical_data;
-  const ohlcData = useMemo<CandlestickData[]>(() => (history ?? []).map(d => ({
-    time: d.date, open: d.open, high: d.high, low: d.low, close: d.close,
-  })), [history]);
-
   if (!stock || !history) {
     return (
       <ThemeProvider theme={theme}>
@@ -127,20 +96,10 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
     );
   }
 
-  const toggleIndicator = (key: IndicatorKey) =>
-    setVisibleIndicators(prev => ({ ...prev, [key]: !prev[key] }));
-
   const pct = stock.price > 0 ? ((stock.change / (stock.price - stock.change)) * 100) : 0;
   const isUp = stock.change >= 0;
   const predStyle = getPredictionStyle(stock.prediction);
   const PredIcon = predStyle.Icon;
-
-  const makeChartData = (field: keyof HistoricalDataPoint) =>
-    history.reduce<ChartData[]>((acc, d) => {
-      const val = d[field];
-      if (typeof val === 'number' && !isNaN(val)) acc.push({ time: d.date, value: val });
-      return acc;
-    }, []);
 
   return (
     <ThemeProvider theme={theme}>
@@ -213,7 +172,7 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
         component="main"
         sx={{
           maxWidth: 1440, mx: 'auto', px: { xs: 2, md: 4 }, py: { xs: 3, md: 5 },
-          position: 'relative', zIndex: 1,
+          position: 'relative',
         }}
       >
         {/* Company name */}
@@ -264,122 +223,7 @@ export default function StockDetailClient({ stock: initialStock }: StockDetailCl
           />
         </Box>
 
-        {/* Chart section */}
-        <Paper
-          sx={{
-            p: { xs: 2, md: 3 },
-            background: 'rgba(13, 21, 38, 0.85)',
-            backdropFilter: 'blur(20px)',
-            border: '1px solid rgba(59, 130, 246, 0.12)',
-            borderRadius: '18px',
-          }}
-        >
-          {/* Indicator toggles */}
-          <Box sx={{ mb: 3 }}>
-            <Typography variant="caption" sx={{ color: '#475569', textTransform: 'uppercase', letterSpacing: '0.07em', fontSize: '0.68rem', display: 'block', mb: 1.5 }}>
-              Technical Indicators
-            </Typography>
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              {INDICATORS.map(({ key, label, color }) => {
-                const active = visibleIndicators[key];
-                return (
-                  <Box
-                    key={key}
-                    component="button"
-                    onClick={() => toggleIndicator(key)}
-                    aria-pressed={active}
-                    aria-label={`Toggle ${label} indicator`}
-                    sx={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 0.75,
-                      px: 1.5,
-                      py: 0.6,
-                      borderRadius: '20px',
-                      fontSize: '0.78rem',
-                      fontWeight: 500,
-                      fontFamily: "'Inter', sans-serif",
-                      cursor: 'pointer',
-                      transition: 'all 150ms ease',
-                      border: `1px solid ${active ? color + '55' : 'rgba(59,130,246,0.15)'}`,
-                      background: active ? `${color}22` : 'transparent',
-                      color: active ? color : '#64748B',
-                      '&:hover': {
-                        borderColor: color + '66',
-                        color: color,
-                        background: `${color}11`,
-                      },
-                      '&:focus-visible': {
-                        outline: `2px solid ${color}`,
-                        outlineOffset: 2,
-                      },
-                    }}
-                  >
-                    <Box
-                      aria-hidden="true"
-                      sx={{
-                        width: 8, height: 8, borderRadius: '50%',
-                        background: active ? color : 'rgba(148,163,184,0.4)',
-                        transition: 'background 150ms ease',
-                        flexShrink: 0,
-                      }}
-                    />
-                    {label}
-                  </Box>
-                );
-              })}
-            </Box>
-          </Box>
-
-          {/* Chart */}
-          <Box
-            sx={{
-              borderRadius: '12px',
-              overflow: 'hidden',
-              border: '1px solid rgba(59, 130, 246, 0.08)',
-            }}
-          >
-            <TradingViewChart
-              data={ohlcData}
-              quote={stock}
-              rsiData={makeChartData('rsi')}
-              macdData={makeChartData('macd')}
-              macdSignalData={makeChartData('macd_signal')}
-              sma20Data={makeChartData('sma20')}
-              sma50Data={makeChartData('sma50')}
-              sma200Data={makeChartData('sma200')}
-              ema12Data={makeChartData('ema12')}
-              ema26Data={makeChartData('ema26')}
-              bbUpperData={makeChartData('bb_upper')}
-              bbMiddleData={makeChartData('bb_middle')}
-              bbLowerData={makeChartData('bb_lower')}
-              stochKData={makeChartData('stoch_k')}
-              stochDData={makeChartData('stoch_d')}
-              adxData={makeChartData('adx')}
-              cciData={makeChartData('cci')}
-              ichimokuAData={makeChartData('ichimoku_a')}
-              ichimokuBData={makeChartData('ichimoku_b')}
-              ichimokuBaseLineData={makeChartData('ichimoku_base_line')}
-              ichimokuConversionLineData={makeChartData('ichimoku_conversion_line')}
-              visibleIndicators={visibleIndicators}
-              colors={{
-                backgroundColor: '#0D1526',
-                textColor: '#64748B',
-              }}
-            />
-          </Box>
-
-          {/* Chart legend */}
-          <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>
-            {INDICATORS.filter(i => visibleIndicators[i.key]).map(({ label, color }) => (
-              <Box key={label} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                <Box sx={{ width: 16, height: 2, borderRadius: 1, background: color }} />
-                <Typography variant="caption" sx={{ color: '#64748B', fontSize: '0.7rem' }}>{label}</Typography>
-              </Box>
-            ))}
-          </Box>
-        </Paper>
-
+        <TradingViewChart history={history} quote={stock} height={540} />
         {/* Disclaimer */}
         <Box sx={{ mt: 4, textAlign: 'center' }}>
           <Typography variant="caption" sx={{ color: '#334155', fontSize: '0.72rem' }}>

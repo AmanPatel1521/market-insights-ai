@@ -1,6 +1,7 @@
 'use client';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Stock } from '../DashboardClient';
+import { CHART_HEADERS, CHART_PRIVACY, MAX_FILE_SIZE_MB } from '@/lib/api';
 import { displaySymbol, formatMarketPrice } from '@/lib/marketSymbols';
 
 import { chartSource, providerNotice, type ChartForecast } from '@/lib/chartForecast';
@@ -102,7 +103,9 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
     fd.append('file', f);
 
     try {
-      const res = await fetch(`${apiUrl}/api/predict_from_image`, { method: 'POST', body: fd, signal: controller.signal });
+      const res = await fetch(`${apiUrl}/api/predict_from_image`, {
+        method: 'POST', headers: CHART_HEADERS, body: fd, signal: controller.signal,
+      });
       const body = await res.text();
 
       if (!res.ok) {
@@ -111,7 +114,7 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
           const parsed = JSON.parse(body);
           message = parsed.detail || message;
         } catch {
-          if (body) message = body;
+          if (res.status === 413) message = `Please keep chart images under ${MAX_FILE_SIZE_MB}MB.`;
         }
         throw new Error(message);
       }
@@ -135,8 +138,8 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
       setError('Use a PNG, JPEG or WebP chart.');
       return;
     }
-    if (f.size > 10 * 1024 * 1024) {
-      setError('Please keep chart images under 10MB.');
+    if (f.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
+      setError(`Please keep chart images under ${MAX_FILE_SIZE_MB}MB.`);
       return;
     }
     setError(null);
@@ -222,6 +225,9 @@ export default function RightPanel({ stocks, apiUrl, selected, onSelectStock }: 
       display: 'flex', flexDirection: 'column', gap: 12, padding: '16px 12px', background: '#080C14',
     }}>
       <Section title="Chart Image Upload">
+        <p style={{ color: '#94A3B8', fontSize: 12, lineHeight: 1.5, margin: '0 0 10px' }}>
+          {CHART_PRIVACY}
+        </p>
         <div
           role="button"
           tabIndex={0}

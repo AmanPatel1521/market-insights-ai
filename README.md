@@ -7,7 +7,8 @@ Market Insights AI is a web application that provides stock market analysis, pre
 *   **Real-time Stock Dashboard**: View a list of stocks with their latest prices, daily changes, and AI-driven buy/sell/hold recommendations.
 *   **Search and Filter**: Easily search for specific stocks or filter them by price range and prediction type.
 *   **Detailed Stock View**: Dive deep into each stock with a detailed view that includes historical price data and an interactive chart.
-*   **Interactive Financial Charts**: Visualize stock performance with candlestick charts and toggle various technical indicators like RSI, MACD, SMA, EMA, Bollinger Bands, and more.
+*   **Interactive Financial Charts**: The dashboard and stock detail pages share candle, bar, area and line views, drawing tools, technical studies, zoom, fullscreen and PNG export. Drawings stay in this browser per symbol and interval. Forecasts and signal markers remain daily regardless of the chart interval.
+*   **TradingView**: The official widget loads only when selected, using its own feed for crypto and spot gold. It uses BNB/USDT and XAUUSD, while the in-app quotes and forecasts use BNB/USD and gold futures (GC=F). NSE symbols open on TradingView because its embedded widget does not offer NSE data.
 *   **AI Chart Prediction**: Upload an image of a stock chart and let the AI analyze it to suggest a trade, including entry and exit prices.
 *   **Quote updates**: Yahoo quotes stream to the dashboard when available. Forecasts refresh every five minutes.
 
@@ -28,7 +29,7 @@ Market Insights AI is a web application that provides stock market analysis, pre
 *   **Framework**: Next.js (with App Router)
 *   **Language**: TypeScript
 *   **UI Library**: Material-UI (MUI)
-*   **Charting**: `lightweight-charts`
+*   **Charting**: `klinecharts` and the [TradingView Advanced Chart widget](https://www.tradingview.com/widget-docs/widgets/charts/advanced-chart/)
 *   **Styling**: Tailwind CSS
 *   **Linting/Formatting**: ESLint
 
@@ -93,6 +94,46 @@ Market Insights AI is a web application that provides stock market analysis, pre
     ```
     The application will be available at `http://localhost:3000`.
 
+## Vercel deployment
+
+Deploy **from the repository root**, not from `frontend/`. [Vercel Services](https://vercel.com/docs/services)
+builds Next.js and the FastAPI container together. Routes under `/api/`, `/ws/` and
+`/health` go to the backend. Stock pages use the internal `BACKEND_URL` binding.
+Leave both `NEXT_PUBLIC_API_URL` and `BACKEND_URL` unset in project settings.
+
+1. Run `npx vercel@latest login`. On a new computer, run `npx vercel@latest link` and select the existing project.
+2. Run `npx vercel@latest deploy --dry --json` and verify that no local env files appear in `files`.
+3. Run `npx vercel@latest deploy --environment preview` to test changes, then
+   `npx vercel@latest deploy --prod` to publish. A new project's first deployment is production.
+4. Check `/health`, then open `/dashboard` and wait for the first market batch.
+   Test a stock link, chart upload and live quote updates.
+
+**Access:** In Vercel, keep [Vercel Authentication](https://vercel.com/docs/deployment-protection/methods-to-protect-deployments/vercel-authentication)
+set to **All Deployments**, including production. This is a project setting, not part
+of the source files. On a new project enable it before deploying. Verify signed-out
+access to the dashboard, API and WebSocket is denied. Never expose the container
+directly: it relies on Vercel for authentication. Revoke unused sharing links and
+automation secrets. Only invite people who should be able to spend API quota.
+
+The hosted app limits images to 4 MB. Chart POSTs require the same-origin UI's
+`X-Market-Request: chart` header. Each instance accepts at most two concurrent
+requests and six per minute across uploads and key checks. This is a burst limit,
+not a billing cap or a substitute for authentication.
+
+**Gemini:** For free-tier use, verify the key belongs to a project with no billing
+account in [AI Studio](https://aistudio.google.com/billing). Do not enable billing.
+Store only `GOOGLE_API_KEY` as a Vercel Production Secret, never a `NEXT_PUBLIC_`
+variable. Redeploy, then test an upload and verify the source is `vision`. Google
+may use free-tier inputs to improve its products. Only upload non-sensitive charts.
+Remove the secret and redeploy before linking a billing account. With no key, the
+container can still use Tesseract and market data. A token check does not verify billing.
+
+The five-minute scheduler runs **while a backend instance is active**. Containers can
+scale to zero. On a cold start, data loads in batches; an optional hosted `REDIS_URL`
+can share snapshots across instances. Use a dedicated Redis database per environment.
+WebSockets reconnect automatically after a disconnect. An always-on background refresh
+would require a separate worker.
+
 ## API Endpoints
 
 The backend provides the following main API endpoints:
@@ -100,6 +141,7 @@ The backend provides the following main API endpoints:
 *   `GET /api/top-stocks`: Get a list of top stocks, with optional price filtering.
 *   `GET /api/search-stocks`: Search for stocks by name or symbol.
 *   `GET /api/stock/{symbol}`: Get detailed information for a specific stock, including historical data.
+*   `GET /api/chart/{symbol}?interval=5m`: Up to 2,000 OHLCV candles with indicator values. Intervals: `1m`, `5m`, `15m`, `30m`, `1h`, `1d`, `1wk`, `1mo`. Intraday timestamps include the provider's UTC offset; the app displays IST. Daily and longer intervals use session dates.
 *   `POST /api/predict_from_image`: Upload a stock chart image for AI-based prediction.
 *   `POST /api/gemini/check`: Check the configured key using a text-only token-count request. Returns a status, never a key or a raw provider response.
 *   `WS /ws/stock-updates`: A snapshot on connection and after each model refresh, plus complete rows for changed symbols batched every half second. Merge rows by symbol.

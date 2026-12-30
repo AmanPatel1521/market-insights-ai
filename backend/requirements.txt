@@ -8,7 +8,7 @@ yfinance>=1.3.0,<2
 certifi
 protobuf>=5
 ta
-APScheduler
+APScheduler>=3.11,<4
 python-multipart
 pytesseract
 Pillow

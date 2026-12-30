@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pandas as pd
 import requests
 from fastapi import HTTPException, UploadFile
+from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 from google.genai.errors import ClientError
 from yfinance.pricing_pb2 import PricingData
@@ -179,7 +180,64 @@ class SessionCloseTests(unittest.TestCase):
         self.assertEqual(get.call_count, 2)
 
 
+class ChartIntervalTests(unittest.IsolatedAsyncioTestCase):
+    @patch("main.chart_history")
+    async def test_chart_rejects_unknown_symbol_or_interval_before_fetch(self, fetch):
+        for symbol, interval, code in [("UNKNOWN.NS", "5m", 404), ("INFY", "2s", 422)]:
+            with self.assertRaises(HTTPException) as exc:
+                await main.get_chart(symbol, interval)
+            self.assertEqual(exc.exception.status_code, code)
+        fetch.assert_not_called()
+
+    @patch("financial_data_api.yf.Ticker")
+    async def test_intraday_timestamps_are_unique_ordered_and_zoned(self, ticker):
+        times = pd.date_range("2026-01-05 09:15", periods=2, freq="5min", tz="Asia/Kolkata")
+        ticker.return_value.history.return_value = pd.DataFrame(
+            dict(Open=100, High=103, Low=99, Close=[101, 100, 102], Volume=12),
+            index=times[[1, 0, 1]])
+        rows = await main.get_chart("INFY", "5m")
+        ticker.assert_called_once_with("INFY.NS")
+        self.assertEqual(ticker.return_value.history.call_args.kwargs["interval"], "5m")
+        self.assertEqual([row.date for row in rows], [t.isoformat() for t in times])
+        self.assertEqual(rows[-1].close, 102)
+
+    @patch("financial_data_api.yf.Ticker")
+    async def test_nse_half_hour_starts_at_open_and_preserves_short_final_bar(self, ticker):
+        times = pd.to_datetime(["2026-01-05 09:15", "2026-01-05 09:30", "2026-01-05 15:15",
+                                "2026-01-06 09:15"]).tz_localize("Asia/Kolkata")
+        ticker.return_value.history.return_value = pd.DataFrame(
+            dict(Open=[100, 102, 99, 100], High=[103, 104, 101, 101], Low=[99, 100, 98, 99],
+                 Close=[102, 103, 100, 101], Volume=[12, 8, 5, 9]), index=times)
+        rows = await main.get_chart("INFY", "30m")
+        self.assertEqual(ticker.return_value.history.call_args.kwargs["interval"], "15m")
+        self.assertEqual([row.date for row in rows], [t.isoformat() for t in times[[0, 2, 3]]])
+        bar = rows[0]
+        self.assertEqual((bar.open, bar.high, bar.low, bar.close, bar.volume), (100, 104, 99, 103, 20))
+        self.assertEqual(rows[1].volume, 5)
+
+    @patch("main.chart_history", return_value=None)
+    async def test_unavailable_chart_is_not_replaced_with_daily_data(self, fetch):
+        with self.assertRaises(HTTPException) as exc:
+            await main.get_chart("XAUUSD", "1h")
+        self.assertEqual(exc.exception.status_code, 503)
+        fetch.assert_called_once_with("GC=F", "1h")
+
+
 class RefreshTests(unittest.IsolatedAsyncioTestCase):
+    @patch("main.scheduler")
+    @patch("main.get_stock_cache", return_value=[])
+    @patch("main.get_multiple_daily_prices")
+    async def test_cold_instance_only_fetches_known_symbols(self, fetch, cache, scheduler):
+        scheduler.running = True
+        stock = main.Stock(symbol="INFY.NS", name="Infosys Ltd", price=100, change=0, prediction="Hold")
+        fetch.return_value = {stock.symbol: stock}
+        self.assertIsNone(await main.stock_for_request("UNKNOWN.NS"))
+        fetch.assert_not_awaited()
+        self.assertEqual(await main.stock_for_request(stock.symbol), stock.model_dump())
+        cache.return_value = [stock.model_dump()]
+        self.assertEqual(await main.stock_for_request(stock.symbol), stock.model_dump())
+        fetch.assert_awaited_once_with({stock.symbol: main.active_stock_names()[stock.symbol]})
+
     @patch("main.redis_pool", None)
     @patch("main.stock_data_cache", {"data": []})
     @patch("main.active_stock_names", return_value={"RELIANCE.NS": "Reliance", "ACC.NS": "ACC"})
@@ -319,6 +377,46 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual([call.args[0].index[-1] for call in fit.call_args_list], [dates[5], dates[10]])
         self.assertEqual([sample["end"] for sample in samples], [dates[10], dates[15]])
         self.assertAlmostEqual(samples[0]["actual"], (110 / 105 - 1) * 100)
+
+
+class HostedAccessTests(unittest.TestCase):
+    @patch("main.HOSTED", True)
+    @patch("main.chart_requests", new_callable=main.ChartRequests)
+    @patch("main.check_gemini_access", return_value="ok")
+    def test_hosted_guard_runs_before_provider_and_parsing(self, provider, limits):
+        client = TestClient(main.app)
+        headers = {"X-Market-Request": "chart"}
+        path = "/api/gemini/check"
+        self.assertEqual(client.post(path).status_code, 403)
+        self.assertEqual(client.post("/api/predict_from_image").status_code, 403)
+        self.assertEqual(client.post(path, headers={**headers, "Sec-Fetch-Site": "cross-site"}).status_code, 403)
+        provider.assert_not_called()
+        self.assertEqual(client.post(path, headers=headers).json(), {"status": "ok"})
+        self.assertEqual(limits.active, 0)
+        limits.active = 2
+        limited = client.post(path, headers=headers)
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited.headers["Retry-After"], "60")
+        provider.assert_called_once()
+
+    def test_chart_throttle_expires_after_a_minute(self):
+        requests = main.ChartRequests()
+        with patch("main.monotonic", return_value=0):
+            for _ in range(6):
+                self.assertTrue(requests.acquire())
+                requests.active -= 1
+            self.assertFalse(requests.acquire())
+        with patch("main.monotonic", return_value=60):
+            self.assertTrue(requests.acquire())
+
+    @patch("main.MAX_CHART_MB", 4)
+    @patch("main.gemini_chart")
+    def test_oversized_images_are_not_sent_to_google(self, provider):
+        res = TestClient(main.app).post("/api/predict_from_image",
+                                        headers={"X-Market-Request": "chart"},
+                                        files={"file": ("big.png", b"x" * (4 * 1024 * 1024 + 1))})
+        self.assertEqual(res.status_code, 413)
+        provider.assert_not_called()
 
 
 class ChartTests(unittest.IsolatedAsyncioTestCase):

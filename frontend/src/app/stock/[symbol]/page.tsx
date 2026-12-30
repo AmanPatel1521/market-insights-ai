@@ -3,11 +3,17 @@ import type { Metadata } from 'next';
 import StockDetailClientWrapper from './StockDetailClientWrapper';
 import { displaySymbol } from '@/lib/marketSymbols';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+import { API_URL } from '@/lib/api';
+
+// App Router params retain escapes for symbols like GC=F and M&M.NS.
+function routeSymbol(segment: string) {
+  try { return decodeURIComponent(segment); } catch { return segment; }
+}
 
 async function getStockDetail(symbol: string) {
   try {
-    const res = await fetch(`${API_URL}/api/stock/${symbol}`, {
+    const base = process.env.BACKEND_URL?.replace(/\/+$/, '') || API_URL;
+    const res = await fetch(`${base}/api/stock/${encodeURIComponent(symbol)}`, {
       cache: 'no-store',
     });
     if (!res.ok) return null;
@@ -20,7 +26,7 @@ async function getStockDetail(symbol: string) {
 
 export async function generateMetadata(props: { params: Promise<{ symbol: string }> }): Promise<Metadata> {
   const { symbol } = await props.params;
-  const clean = displaySymbol(symbol);
+  const clean = displaySymbol(routeSymbol(symbol));
   return {
     title: `${clean} — Market Analysis`,
     description: `AI-powered technical analysis and price prediction for ${clean}`,
@@ -63,7 +69,7 @@ export default async function StockDetailPage(props: {
   params: Promise<{ symbol: string }>;
 }) {
   const { symbol } = await props.params;
-  const stock = await getStockDetail(symbol);
+  const stock = await getStockDetail(routeSymbol(symbol));
 
   return (
     <Suspense fallback={<LoadingFallback />}>
